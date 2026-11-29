@@ -103,3 +103,32 @@ def test_nvd_api_key_is_sent_in_header_and_uses_keyed_rate_limit(
     finally:
         get_settings.cache_clear()
         client.close()
+
+
+def test_nvd_targeted_enrichment_uses_cve_id_filter(db_session: Session) -> None:
+    fixture = _load_fixture()
+    expected_id = "CVE-2025-12345"
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.url.params["cveId"] == expected_id
+        item = next(
+            item
+            for item in fixture["vulnerabilities"]
+            if item["cve"]["id"] == expected_id
+        )
+        return httpx.Response(200, json={**fixture, "vulnerabilities": [item]})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    ingester = NvdIngester(
+        db_session,
+        client=client,
+        request_interval_seconds=0,
+        sleeper=lambda _delay: None,
+    )
+    assert ingester.ingest_cve(expected_id) == 1
+    assert len(requests) == 1
+    assert db_session.get(Cve, expected_id) is not None
+    assert db_session.scalar(select(func.count()).select_from(SourceRecord)) == 1
+    client.close()

@@ -71,6 +71,26 @@ def test_ghsa_ingestion_skips_unlinked_and_is_idempotent(db_session: Session) ->
     assert db_session.scalar(select(func.count()).select_from(SourceRecord)) == 1
 
 
+def test_ghsa_targeted_enrichment_filters_by_cve_id(db_session: Session) -> None:
+    payload = _fixture()
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.url.params["cve_id"] == "CVE-2025-12345"
+        return httpx.Response(200, json=payload)
+
+    ingester = GhsaIngester(
+        db_session,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleeper=lambda _delay: None,
+    )
+    assert ingester.ingest_cve("CVE-2025-12345") == 1
+    assert len(requests) == 1
+    assert requests[0].headers["User-Agent"]
+    assert db_session.scalar(select(func.count()).select_from(Advisory)) == 1
+
+
 def test_ghsa_changed_payload_keeps_history_and_withdrawal(db_session: Session) -> None:
     """Changed and withdrawn GHSA payloads update current normalized evidence."""
 

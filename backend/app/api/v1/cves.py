@@ -133,7 +133,40 @@ def _apply_cursor(statement: Any, cursor: _CursorData, sort: Sort) -> Any:
     return statement.where(or_(expression < key, and_(expression == key, Cve.id > cursor.cve_id)))
 
 
-def _feed_item(cve: Cve) -> CveFeedItem:
+def _source_family_counts(db: Session, cve_ids: list[str]) -> dict[str, int]:
+    """Return distinct active evidence families, including CVE alias matches."""
+
+    families: dict[str, set[str]] = {cve_id: set() for cve_id in cve_ids}
+    if not cve_ids:
+        return {}
+    records = db.execute(
+        select(SourceRecord.cve_id, SourceRecord.family).where(
+            SourceRecord.cve_id.in_(cve_ids),
+            SourceRecord.is_current.is_(True),
+            SourceRecord.withdrawn_at.is_(None),
+            SourceRecord.family != "score",
+        )
+    ).all()
+    for cve_id, family in records:
+        families[cve_id].add(family)
+    aliases = db.execute(
+        select(Advisory.aliases, SourceRecord.family)
+        .join(SourceRecord, SourceRecord.id == Advisory.source_record_id)
+        .where(
+            Advisory.aliases.overlap(cve_ids),
+            Advisory.withdrawn_at.is_(None),
+            SourceRecord.is_current.is_(True),
+            SourceRecord.withdrawn_at.is_(None),
+        )
+    ).all()
+    for cve_aliases, family in aliases:
+        for cve_id in cve_ids:
+            if cve_id in cve_aliases:
+                families[cve_id].add(family)
+    return {cve_id: len(value) for cve_id, value in families.items()}
+
+
+def _feed_item(cve: Cve, source_family_count: int = 0) -> CveFeedItem:
     return CveFeedItem(
         id=cve.id,
         title=cve.title,
@@ -146,6 +179,7 @@ def _feed_item(cve: Cve) -> CveFeedItem:
         epss=float(cve.epss_score) if cve.epss_score is not None else None,
         kev=cve.in_kev,
         source_count=cve.source_count,
+        source_family_count=source_family_count,
         updated_at=cve.updated_at,
     )
 
@@ -213,7 +247,11 @@ def list_cves(
     has_more = len(rows) > limit
     items = rows[:limit]
     next_cursor = _encode_cursor(items[-1], sort) if has_more and items else None
-    return CveListResponse(items=[_feed_item(item) for item in items], next_cursor=next_cursor)
+    family_counts = _source_family_counts(db, [item.id for item in items])
+    return CveListResponse(
+        items=[_feed_item(item, family_counts.get(item.id, 0)) for item in items],
+        next_cursor=next_cursor,
+    )
 
 
 @router.get("/{cve_id}/events", response_model=VerificationEventList)
@@ -304,7 +342,14 @@ def get_cve(
         select(SourceRecord, SourceHealth)
         .join(SourceHealth, SourceHealth.source == SourceRecord.source)
         .where(
-            SourceRecord.cve_id == cve.id,
+            or_(
+                SourceRecord.cve_id == cve.id,
+                SourceRecord.id.in_(
+                    select(Advisory.source_record_id).where(
+                        Advisory.aliases.contains([cve.id])
+                    )
+                ),
+            ),
             SourceRecord.is_current.is_(True),
             SourceRecord.withdrawn_at.is_(None),
         )
@@ -325,7 +370,7 @@ def get_cve(
         .join(SourceHealth, SourceHealth.source == Advisory.source)
         .join(SourceRecord, SourceRecord.id == Advisory.source_record_id)
         .where(
-            Advisory.cve_id == cve.id,
+            Advisory.aliases.contains([cve.id]),
             Advisory.withdrawn_at.is_(None),
             SourceRecord.is_current.is_(True),
             SourceRecord.withdrawn_at.is_(None),
@@ -366,7 +411,7 @@ def get_cve(
         )
 
     return CveDetailResponse(
-        **_feed_item(cve).model_dump(),
+        **_feed_item(cve, _source_family_counts(db, [cve.id]).get(cve.id, 0)).model_dump(),
         summary=cve.description,
         affected=cve.affected,
         fixed_versions=cve.fixed_versions,
@@ -397,7 +442,14 @@ def list_cve_sources(
         select(SourceRecord, SourceHealth)
         .join(SourceHealth, SourceHealth.source == SourceRecord.source)
         .where(
-            SourceRecord.cve_id == normalized_id,
+            or_(
+                SourceRecord.cve_id == normalized_id,
+                SourceRecord.id.in_(
+                    select(Advisory.source_record_id).where(
+                        Advisory.aliases.contains([normalized_id])
+                    )
+                ),
+            ),
             SourceRecord.is_current.is_(True),
             SourceRecord.withdrawn_at.is_(None),
         )

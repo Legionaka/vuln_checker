@@ -114,6 +114,62 @@ class GhsaIngester(BaseIngester):
         finally:
             self.close()
 
+    def ingest_cve(self, cve_id: str) -> int:
+        """Fetch advisories filtered to a CVE using GitHub's cve_id parameter."""
+
+        normalized_id = cve_id.upper()
+        settings = get_settings()
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if settings.github_token:
+            headers["Authorization"] = f"Bearer {settings.github_token}"
+            self.request_interval_seconds = max(self.request_interval_seconds, 0.72)
+        else:
+            self.request_interval_seconds = max(self.request_interval_seconds, 60.0)
+
+        page_url: str | None = self.url
+        params: dict[str, str | int] | None = {"cve_id": normalized_id, "per_page": self.per_page}
+        latest_modified: datetime | None = None
+        changed = 0
+        try:
+            while page_url is not None:
+                response = self.fetch_response(page_url, params=params, headers=headers)
+                try:
+                    page = response.json()
+                except ValueError as exc:
+                    self._mark_failure(response.status_code, "InvalidJSON")
+                    raise SourceFetchError("GitHub advisories response was invalid JSON.") from exc
+                if not isinstance(page, list):
+                    self._mark_failure(response.status_code, "InvalidJSONShape")
+                    raise SourceFetchError("GitHub advisories response was not a JSON array.")
+                for raw_advisory in page:
+                    if not isinstance(raw_advisory, dict):
+                        raise SourceFetchError("GitHub returned an invalid advisory entry.")
+                    advisory_id = raw_advisory.get("ghsa_id")
+                    aliases = self._cve_aliases(raw_advisory)
+                    if normalized_id not in aliases:
+                        continue
+                    if not isinstance(advisory_id, str) or not advisory_id.startswith("GHSA-"):
+                        raise SourceFetchError("GitHub advisory has no valid GHSA identifier.")
+                    modified_at = parse_datetime(raw_advisory.get("updated_at"))
+                    if modified_at is not None and (
+                        latest_modified is None or modified_at > latest_modified
+                    ):
+                        latest_modified = modified_at
+                    changed += int(self._ingest_advisory(raw_advisory))
+                page_url = self._next_page(response.headers.get("Link"))
+                params = None
+            self.session.commit()
+            self.mark_success(latest_modified)
+            return changed
+        except Exception:
+            self.rollback_run()
+            raise
+        finally:
+            self.close()
+
     @staticmethod
     def _next_page(link_header: str | None) -> str | None:
         """Return GitHub's declared next page after validating its API host."""

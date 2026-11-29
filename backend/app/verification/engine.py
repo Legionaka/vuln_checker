@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Advisory, Cve, SourceRecord, VerificationEvent
@@ -136,7 +136,14 @@ def verify_cve(
     records = (
         session.execute(
             select(SourceRecord).where(
-                SourceRecord.cve_id == cve.id,
+                or_(
+                    SourceRecord.cve_id == cve.id,
+                    SourceRecord.id.in_(
+                        select(Advisory.source_record_id).where(
+                            Advisory.aliases.contains([cve.id])
+                        )
+                    ),
+                )
             )
         )
         .scalars()
@@ -147,7 +154,7 @@ def verify_cve(
             select(Advisory)
             .join(SourceRecord, Advisory.source_record_id == SourceRecord.id)
             .where(
-                Advisory.cve_id == cve.id,
+                Advisory.aliases.contains([cve.id]),
                 Advisory.withdrawn_at.is_(None),
                 SourceRecord.is_current.is_(True),
                 SourceRecord.withdrawn_at.is_(None),

@@ -38,12 +38,15 @@ Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patch
       "epss": 0.71,
       "kev": true,
       "source_count": 3,
+      "source_family_count": 2,
       "updated_at": "2026-11-27T09:20:00Z"
     }
   ],
   "next_cursor": null
 }
 ```
+
+`source_count` is the number of distinct source records; `source_family_count` is the number of independent evidence families. The feed uses the family count to identify CVEs still reported by only one family.
 
 ### `GET /cves/{id}`
 

@@ -29,6 +29,7 @@ class CveFeedItem(BaseModel):
     epss: float | None
     kev: bool
     source_count: int
+    source_family_count: int
     updated_at: datetime
 
 

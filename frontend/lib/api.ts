@@ -8,6 +8,7 @@ export type CveFeedItem = {
   epss: number | null;
   kev: boolean;
   source_count: number;
+  source_family_count: number;
   updated_at: string;
 };
 export type CveListResponse = { items: CveFeedItem[]; next_cursor: string | null };

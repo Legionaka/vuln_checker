@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -36,6 +37,8 @@ class NvdIngester(BaseIngester):
             **kwargs,
         )
         self.api_key = settings.nvd_api_key
+        # Carry the request gap across separate serial tasks on the dedicated NVD worker.
+        self._last_request_at = time.monotonic()
 
     def run(self) -> int:
         """Ingest CVEs modified since the last success and return changed records."""
@@ -92,6 +95,38 @@ class NvdIngester(BaseIngester):
 
             self.mark_success(source_updated_at)
             return changed_count
+        except Exception:
+            self.rollback_run()
+            raise
+        finally:
+            self.close()
+
+    def ingest_cve(self, cve_id: str) -> int:
+        """Fetch one CVE through NVD's documented cveId filter."""
+
+        normalized_id = cve_id.upper()
+        try:
+            payload = self.fetch_json(
+                API_URL,
+                params={"cveId": normalized_id},
+                api_key=self.api_key,
+            )
+            results = payload.get("vulnerabilities")
+            if not isinstance(results, list):
+                raise SourceFetchError("NVD response is missing vulnerabilities.")
+            timestamp = parse_datetime(payload.get("timestamp"))
+            changed = 0
+            for result in results:
+                if not isinstance(result, dict):
+                    raise SourceFetchError("NVD response contains an invalid vulnerability entry.")
+                raw_cve = result.get("cve")
+                found_id = raw_cve.get("id") if isinstance(raw_cve, dict) else None
+                if isinstance(found_id, str) and found_id.upper() == normalized_id:
+                    self.count_record(normalized_id, normalized_id, result)
+                    changed += int(self._ingest_entry(result))
+            self.session.commit()
+            self.mark_success(timestamp)
+            return changed
         except Exception:
             self.rollback_run()
             raise

@@ -9,6 +9,15 @@ celery_app = Celery("vulnwatch", broker=settings.redis_url, backend=settings.red
 celery_app.conf.update(
     imports=("app.tasks.ingest",),
     timezone="UTC",
+    task_routes={
+        "vulnwatch.ingest_nvd": {"queue": "nvd", "priority": 0},
+        "vulnwatch.enrich_cve": {"queue": "nvd", "priority": 9},
+    },
+    broker_transport_options={
+        "priority_steps": list(range(10)),
+        "queue_order_strategy": "priority",
+    },
+    worker_prefetch_multiplier=1,
     beat_schedule={
         "ingest-kev-every-six-hours": {
             "task": "vulnwatch.ingest_kev",

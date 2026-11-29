@@ -17,7 +17,7 @@ export default function FeedRow({ item }: { item: CveFeedItem }) {
         <span className="feed-id">{item.id}</span>
         <span className="feed-title">{item.title ?? "Title unavailable"}</span>
         <span className="feed-meta">
-          Updated {formatDate(item.updated_at)} · {item.source_count} {item.source_count === 1 ? "source" : "sources"}
+          Updated {formatDate(item.updated_at)} · {item.source_family_count === 1 ? "Reported by one source so far." : `${item.source_count} sources`}
         </span>
       </span>
       <span className="feed-verification">

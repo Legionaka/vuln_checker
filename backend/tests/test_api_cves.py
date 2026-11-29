@@ -113,6 +113,7 @@ def test_cve_feed_filters_search_and_returns_documented_shape(
         "epss": 0.71,
         "kev": True,
         "source_count": 1,
+        "source_family_count": 0,
         "updated_at": "2026-11-29T10:00:00Z",
     }
     assert datetime.fromisoformat(body["items"][0]["updated_at"]).astimezone(UTC) == datetime(

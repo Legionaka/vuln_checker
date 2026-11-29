@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     ghsa_poll_interval_seconds: int = Field(default=1800, ge=60)
     osv_poll_interval_seconds: int = Field(default=3600, ge=60)
     epss_poll_interval_seconds: int = Field(default=86400, ge=60)
+    enrichment_queue_max_depth: int = Field(default=500, ge=1)
     kev_feed_url: str = (
         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
     )

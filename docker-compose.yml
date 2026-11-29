@@ -55,6 +55,19 @@ services:
       redis:
         condition: service_healthy
 
+  nvd-worker:
+    build:
+      context: ./backend
+    env_file: .env
+    command: celery -A app.tasks.celery_app:celery_app worker --loglevel=info --queues=nvd --concurrency=1
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   beat:
     build:
       context: ./backend

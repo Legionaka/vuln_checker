@@ -224,6 +224,51 @@ def test_engine_uses_normalized_advisory_and_excludes_score_family(
     assert {item["family"] for item in event.evidence} == {"advisory"}
 
 
+def test_engine_matches_stored_advisory_through_secondary_cve_alias(
+    db_session: Session,
+) -> None:
+    primary_id = "CVE-2026-32111"
+    alias_id = "CVE-2026-32112"
+    _add_cve(db_session, primary_id)
+    alias_cve = _add_cve(db_session, alias_id)
+    _add_record(db_session, alias_id, "nvd", "cve-record", "8" * 64)
+    source_record = SourceRecord(
+        source="osv",
+        family="advisory",
+        external_id="OSV-ALIAS-32111",
+        cve_id=primary_id,
+        payload={"id": "OSV-ALIAS-32111", "aliases": [primary_id, alias_id]},
+        content_hash="9" * 64,
+        is_current=True,
+    )
+    db_session.add(source_record)
+    db_session.flush()
+    db_session.add(
+        Advisory(
+            source="osv",
+            external_id="OSV-ALIAS-32111",
+            cve_id=primary_id,
+            aliases=[primary_id, alias_id],
+            summary="Stored OSV alias fixture",
+            affected=[],
+            fixed_versions=[{"package": "sample", "version": "2.0.0"}],
+            source_record_id=source_record.id,
+        )
+    )
+    db_session.flush()
+
+    result = verify_cve(db_session, alias_id)
+
+    assert result.new_status == "patched"
+    assert result.rule_id == "r4_fixed_version"
+    assert alias_cve.source_count == 2
+    event = db_session.scalar(
+        select(VerificationEvent).where(VerificationEvent.cve_id == alias_id)
+    )
+    assert event is not None
+    assert {item["source_record_id"] for item in event.evidence} == {source_record.id}
+
+
 def test_withdrawn_advisory_is_ignored_and_status_is_recalculated(
     db_session: Session,
 ) -> None:

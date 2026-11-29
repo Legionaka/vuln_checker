@@ -49,7 +49,7 @@ One row per CVE.
 | `affected` | jsonb | no | `'[]'` | List of `{ "vendor", "product", "versions" }` objects |
 | `fixed_versions` | jsonb | no | `'[]'` | List of `{ "product", "version", "source" }` objects |
 | `reference_links` | jsonb | no | `'[]'` | List of `{ "url", "label" }` objects. Not named `references`, which is reserved in SQL. |
-| `source_count` | smallint | no | `0` | Number of distinct sources with a current, non-withdrawn `source_record` for this CVE. Maintained by the engine. |
+| `source_count` | smallint | no | `0` | Number of distinct sources with current, non-withdrawn records attached to this CVE, including advisories matched through their CVE aliases. Maintained by the engine. |
 | `search_vector` | tsvector | no | generated | `GENERATED ALWAYS AS (to_tsvector('english', coalesce(id,'') \|\| ' ' \|\| coalesce(title,'') \|\| ' ' \|\| coalesce(description,''))) STORED` |
 | `created_at` | timestamptz | no | `now()` | |
 | `updated_at` | timestamptz | no | `now()` | Our last change to the row. Kept current by trigger `set_updated_at()`. The feed sorts on this. |
