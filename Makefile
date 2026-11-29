@@ -1,0 +1,20 @@
+.PHONY: up down migrate test lint seed
+
+up:
+	docker compose up --build -d
+
+down:
+	docker compose down
+
+migrate:
+	docker compose exec api alembic upgrade head
+
+test:
+	docker compose exec api pytest
+
+lint:
+	docker compose exec api ruff check app tests
+	docker compose exec api mypy app
+
+seed:
+	docker compose exec api python -m app.seed
