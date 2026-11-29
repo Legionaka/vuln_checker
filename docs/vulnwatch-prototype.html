@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VulnWatch prototype</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{--canvas:#fafafa;--soft:#f2f2f2;--card:#e6e6e6;--ink:#252525;--body:#545454;--muted:#545454;--hair:#cfcfcf;--hair2:#e2e2e2;--accent:#252525;--accent-d:#545454;--dark:#252525;--dark2:#2f2f2f;--dark3:#3d3d3d;--ond:#fafafa;--ondsoft:#cfcfcf;
+--serif:"Cormorant Garamond","EB Garamond",Georgia,serif;--sans:Inter,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;
+color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--canvas);color:var(--body);font:400 16px/1.55 var(--sans)}
+a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.map :focus-visible,footer :focus-visible{outline-color:#fafafa}
+.wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+nav{height:64px;display:flex;align-items:center;gap:32px;border-bottom:1px solid var(--hair2)}
+nav .brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font:500 18px var(--sans)}
+nav .links{display:flex;gap:24px;flex:1}
+nav .links a,nav .signin{color:var(--ink);text-decoration:none;font:500 14px var(--sans)}
+.btn{display:inline-flex;align-items:center;height:40px;padding:0 20px;border-radius:8px;border:1px solid transparent;font:500 14px var(--sans);cursor:pointer;background:var(--accent);color:#fff;text-decoration:none}
+.btn:active{background:var(--accent-d)}
+.btn.sec{background:var(--canvas);color:var(--ink);border-color:var(--hair)}
+h1,h2,h3{font-family:var(--serif);font-weight:500;color:var(--ink);letter-spacing:-.02em;margin:0}
+h1{font-size:48px;line-height:1.1}
+h2{font-size:28px;line-height:1.2;letter-spacing:-.01em}
+.lede{margin:12px 0 24px;max-width:68ch}
+.search{display:flex;gap:12px;max-width:760px}
+.search input{flex:1;height:48px;padding:0 16px 0 44px;border:1px solid var(--hair);border-radius:8px;background:var(--canvas) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%23545454' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M13 13l4 4'/%3E%3C/svg%3E") no-repeat 16px center;color:var(--ink);font:400 16px var(--sans)}
+.search input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,37,37,.15)}
+.search .btn{height:48px}
+.note{font-size:13px;color:var(--muted);margin:10px 0 0}
+.tabs{display:inline-flex;gap:4px;margin:24px 0;padding:4px;background:var(--card);border-radius:10px}
+.tabs button{border:0;background:transparent;color:var(--muted);padding:8px 14px;border-radius:8px;font:500 14px var(--sans);cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--canvas);color:var(--ink)}
+.grid{display:grid;grid-template-columns:260px minmax(0,1fr);gap:32px;align-items:start}
+.filters{background:var(--soft);border-radius:12px;padding:20px}
+.filters h3{font:500 16px var(--sans);letter-spacing:0;margin-bottom:12px}
+.filters label{display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer;color:var(--ink);font-size:14px}
+.filters input{accent-color:var(--accent);width:16px;height:16px}
+.filters .btn{margin-top:12px;height:36px}
+.count{font-size:14px;color:var(--muted);margin:0 0 12px}
+.list{border:1px solid var(--hair);border-radius:12px;overflow:hidden;animation:fade .5s ease-out both}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.lh{display:grid;grid-template-columns:minmax(0,1fr) 170px 110px 80px;gap:24px;padding:10px 20px;background:var(--soft);font-size:13px;color:var(--muted)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 170px 110px 80px;gap:24px;align-items:center;padding:16px 20px;border-top:1px solid var(--hair2);text-decoration:none;color:inherit}
+.row:first-child{border-top:0}
+.row:hover{background:var(--soft)}
+.row .l{min-width:0}
+.id{font:500 14px var(--mono);color:var(--ink)}
+.row h3{font:500 16px/1.4 var(--sans);letter-spacing:0;margin:2px 0}
+.row p{margin:0;font-size:14px;color:var(--muted)}
+.row .c{font-size:13px;color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:9999px;font:500 13px/1.4 var(--sans);color:var(--ink)}
+.kev{display:inline-flex;align-items:center;gap:5px;margin-left:8px;padding:3px 10px;border-radius:9999px;background:var(--dark);color:var(--ond);font:500 13px/1.4 var(--sans);vertical-align:1px}
+.sev{display:flex;flex-direction:column;align-items:flex-start;gap:3px;color:var(--ink);font:500 14px var(--sans)}
+.bar{width:64px;height:4px;border-radius:2px;background:var(--hair)}
+.bar i{display:block;height:100%;border-radius:2px;background:var(--ink)}
+.empty{padding:48px 24px;text-align:center}
+.empty h2{margin-bottom:8px}
+.callout{background:var(--accent-d);color:#fff;border-radius:12px;padding:48px;margin:64px 0}
+.callout h2{color:#fff;margin-bottom:8px}
+.callout p{margin:0 0 20px;max-width:60ch}
+.callout .btn{background:var(--canvas);color:var(--ink)}
+footer{background:var(--dark);color:var(--ondsoft);padding:48px 0;font-size:14px}
+footer .cols{display:grid;grid-template-columns:repeat(4,1fr);gap:32px}
+footer b{display:block;color:var(--ond);font-weight:500;margin-bottom:8px}
+.back{display:inline-block;margin:8px 0 24px;font-size:14px}
+.dhead h1{font-size:36px;margin:8px 0 12px}
+.dmeta{display:flex;align-items:center;gap:16px;flex-wrap:wrap;color:var(--ink);font-size:14px}
+.conf{display:flex;align-items:center;gap:8px}
+.conf .bar{width:96px}
+.detail{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:32px;margin-top:32px;align-items:start}
+.detail section{margin-bottom:32px}
+.detail h2{margin-bottom:12px}
+.detail p.sum{max-width:68ch;line-height:1.6}
+.detail ul{margin:0;padding-left:20px}
+.detail li{margin:4px 0}
+.ev{position:sticky;top:24px;background:var(--dark);color:var(--ond);border-radius:12px;padding:24px}
+.ev h2{color:var(--ond);font-size:24px}
+.ev p{color:var(--ondsoft);font-size:14px;margin:8px 0 16px}
+.ev strong{color:var(--ond);font-weight:500}
+pre{margin:0 0 20px;padding:16px;background:var(--dark2);border-radius:8px;overflow-x:auto;font:400 13px/1.6 var(--mono);color:var(--ond)}
+.tl{list-style:none;margin:0;padding:0 0 0 16px;border-left:1px solid var(--dark3)}
+.tl li{position:relative;margin:0 0 16px;font-size:14px}
+.tl li::before{content:"";position:absolute;left:-21px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--ondsoft)}
+.tl li:first-child::before{background:var(--ond)}
+.tl small{display:block;color:var(--ondsoft);font-size:13px}
+.hidden{display:none}
+.livegrid{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:24px;align-items:start}
+.map{background:var(--dark);color:var(--ond);border-radius:12px;padding:24px}
+.mh{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.map h2{color:var(--ond);font-size:24px}
+.map svg{width:100%;height:auto;display:block}
+.lv{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ondsoft)}
+.lv i{width:8px;height:8px;border-radius:50%;background:#fafafa;animation:pulse 2s ease-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.fs{display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:14px;color:var(--ink);border-top:1px solid var(--hair)}
+.fs:first-of-type{border-top:0}
+.fs small{color:var(--muted);font-size:13px}
+.dot{display:inline-block;width:10px;height:10px;border:1.5px solid #545454;border-radius:50%;margin-right:8px}
+.tp{margin:10px 0;font-size:14px;color:var(--ink)}
+.tp div{display:flex;justify-content:space-between}
+.tp .bar{width:100%;margin-top:4px}
+.sig{display:grid;grid-template-columns:90px minmax(0,1fr) 150px 140px 150px;gap:16px;align-items:center;padding:12px 20px;border-top:1px solid var(--hair2);font-size:14px;color:var(--ink)}
+.sig:first-child{border-top:0}
+.sig .m{font:400 13px var(--mono);color:var(--muted)}
+.pt{cursor:pointer}
+.pt:focus{outline:none}
+.pt:focus-visible .ring{opacity:1}
+.mdleg{margin:12px 0 0;font-size:13px;color:var(--ondsoft)}
+.md{margin-top:16px;border-top:1px solid var(--dark3);padding-top:16px;font-size:14px}
+.mdhint{margin:0;color:var(--ondsoft)}
+.mdh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.mdh h3{font-size:24px;color:var(--ond)}
+.mdx{background:var(--dark3);color:var(--ond);border:0;border-radius:8px;height:36px;padding:0 14px;font:500 14px var(--sans);cursor:pointer}
+.mds{margin:0 0 12px;color:var(--ondsoft)}
+.mdt>div{display:flex;justify-content:space-between;margin-top:8px}
+.md .bar{width:100%;background:var(--dark3)}
+.md .bar i{background:var(--ond)}
+.mdr{margin-top:16px}
+.mdrow{display:grid;grid-template-columns:70px minmax(0,1fr) 120px 150px;gap:12px;padding:8px 0;border-top:1px solid var(--dark3)}
+.mdrow .m{font:400 13px var(--mono);color:var(--ondsoft)}
+.map a{color:var(--ond)}
+.mdn{margin:16px 0 0;font-size:13px;color:var(--ondsoft)}
+@media(max-width:1023px){.livegrid{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.filters{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}.filters h3{width:100%;margin:0}.filters .btn{margin:0}}
+@media(max-width:767px){h1{font-size:32px}.dhead h1{font-size:28px}nav .links{display:none}nav .signin{display:none}nav{justify-content:space-between}.row{grid-template-columns:auto auto 1fr;gap:10px 16px}.row .l{grid-column:1/-1}.lh{display:none}.map{padding:16px}.sig{grid-template-columns:70px minmax(0,1fr)}.sig>:nth-child(n+3){grid-column:2}.mdrow{grid-template-columns:70px minmax(0,1fr)}.mdrow>:nth-child(n+3){grid-column:2}.detail{grid-template-columns:1fr}.ev{position:static}.search{flex-direction:column}footer .cols{grid-template-columns:1fr 1fr}.callout{padding:32px 24px}}
+@media(prefers-reduced-motion:reduce){.list,.lv i{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+<a class="brand" href="#feed"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#141413" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>VulnWatch</a>
+<div class="links"><a href="#feed">Feed</a><a href="#live">Live threats</a><a href="#feed">Watchlists</a><a href="#feed">API</a></div>
+<a class="signin" href="#feed">Sign in</a>
+<a class="btn" href="#feed">Create watchlist</a>
+</nav>
+
+<main id="feedView">
+<div style="padding:48px 0 0">
+<h1>Vulnerabilities, with their proof</h1>
+<p class="lede">Every item shows how far it has been verified, and why.</p>
+<form class="search" id="sf" role="search"><input id="q" type="search" placeholder="CVE ID, product or vendor" aria-label="Search vulnerabilities"><button class="btn" type="submit">Search</button></form>
+<p class="note">Prototype with sample data.</p>
+<div class="tabs" id="tabs"></div>
+</div>
+<div class="grid">
+<aside class="filters" aria-label="Filters"><h3>Verification</h3><div id="fl" style="display:contents"></div><button class="btn sec" id="clr" type="button">Clear filters</button></aside>
+<div><p class="count" id="count" aria-live="polite"></p><div class="list" id="list"></div></div>
+</div>
+<div class="callout"><h2>Follow the software you run</h2><p>Create a watchlist and get an alert when a vulnerability in your products changes status.</p><button class="btn" id="wl" type="button">Create watchlist</button><p id="wlnote" class="note" style="color:#fff;margin-top:12px"></p></div>
+</main>
+
+<main id="liveView" class="hidden">
+<div style="padding:48px 0 24px"><h1>Live threats</h1><p class="lede">Attacks observed by public sensor networks, with the source and age of every signal.</p><p class="note">Prototype with simulated events. Locations show where traffic was observed, not who sent it.</p></div>
+<div class="livegrid">
+<section class="map"><div class="mh"><h2>Observed attacks</h2><span class="lv"><i></i>Live, updated <b id="lvt" style="font-weight:500;color:var(--ond)">just now</b></span></div><svg id="map" viewBox="0 0 720 280" aria-label="Dot-matrix world map. Each point shows where attacks were observed; select one for details."><path id="land" fill="none" stroke="#545454" stroke-width="2.6" stroke-linecap="round"/><g id="pts"></g></svg><p class="mdleg">Larger points mean more signals. Brighter points were observed more recently.</p><div class="md" id="md"><p class="mdhint">Select a point on the map to see its signals.</p></div></section>
+<div><section class="filters"><h3>Feed status</h3><div id="fs"></div></section><section class="filters" style="margin-top:16px"><h3>Most observed targets</h3><div id="top"></div></section></div>
+</div>
+<h2 style="margin:40px 0 12px">Latest signals</h2><div class="list" id="ticker"></div>
+</main>
+<main id="detailView" class="hidden"></main>
+</div>
+
+<footer><div class="wrap cols">
+<div><b>VulnWatch</b>Public vulnerability intelligence with visible verification.</div>
+<div><b>Data sources</b>NVD<br>CISA KEV<br>OSV.dev<br>GitHub Security Advisories<br>EPSS</div>
+<div><b>Developers</b>Public API<br>Verification rules<br>Changelog</div>
+<div><b>Legal</b>Source licences<br>Vendor dispute process<br>Privacy</div>
+</div></footer>
+
+<script>
+var ST={unverified:["Unverified","#7d7d7d","#f2f2f2"],corroborated:["Corroborated","#545454","#e6e6e6"],vendor:["Vendor-confirmed","#252525","#dadada"],patched:["Patched","#252525","#cfcfcf"],disputed:["Disputed","#545454","#fafafa"]};
+var WHY={unverified:["r1_community_only","Only community posts mention this CVE. No authoritative record exists yet."],corroborated:["r2_two_sources","At least two independent sources report this CVE."],vendor:["r3_vendor_advisory","A vendor or GitHub advisory confirms this CVE."],patched:["r4_fixed_version","An advisory lists a fixed version."],disputed:["r5_disputed","A source has marked this CVE as disputed."]};
+var D=[
+{id:"cve-2026-1234",kev:1,st:"corroborated",score:9.8,sev:"Critical",epss:71,conf:72,upd:"2 hours ago",title:"Remote code execution in ExampleLib 2.x",sum:"A crafted request lets an unauthenticated attacker run code on servers using ExampleLib 2.0 to 2.4. Exploitation has been reported against internet-facing services.",aff:["ExampleLib 2.0 to 2.4"],fix:"None published yet",src:[["CISA KEV","09:14"],["NVD","09:20"]],tl:[["27 Nov, 09:20","Corroborated: NVD record matches the CISA KEV listing"],["27 Nov, 08:41","Unverified: first seen in a Hacker News thread"]],posts:["Hacker News: “ExampleLib 2.x RCE being exploited”","Mastodon: 14 posts from security accounts"]},
+{id:"cve-2026-2754",kev:1,st:"patched",score:9.1,sev:"Critical",epss:58,conf:94,upd:"1 day ago",title:"Unsafe deserialization in Quillbase Server",sum:"Quillbase Server accepts serialized objects from clients without checking their type, which allows remote code execution.",aff:["Quillbase Server 5.1 to 5.3"],fix:"Quillbase Server 5.3.2",src:[["Vendor advisory","Nov 26"],["CISA KEV","Nov 26"],["OSV.dev","Nov 26"]],tl:[["26 Nov, 16:02","Patched: advisory lists 5.3.2 as the fixed version"],["25 Nov, 11:30","Vendor-confirmed: vendor advisory published"]],posts:["Security news RSS: “Quillbase ships emergency fix”"]},
+{id:"cve-2026-2201",kev:0,st:"vendor",score:8.1,sev:"High",epss:12,conf:81,upd:"5 hours ago",title:"Authentication bypass in Northgate Gateway",sum:"A malformed session header lets a user skip login on the admin interface of Northgate Gateway.",aff:["Northgate Gateway 3.0 to 3.6"],fix:"None published yet",src:[["GitHub advisory","06:12"],["NVD","07:40"]],tl:[["27 Nov, 06:12","Vendor-confirmed: GitHub advisory published"]],posts:["Hacker News: “Northgate admin login bypass”"]},
+{id:"cve-2026-0877",kev:0,st:"patched",score:7.5,sev:"High",epss:4,conf:90,upd:"3 days ago",title:"Denial of service in parse-yaml before 4.2.1",sum:"Deeply nested documents make parse-yaml use all available memory. Version 4.2.1 limits nesting depth.",aff:["parse-yaml before 4.2.1"],fix:"parse-yaml 4.2.1",src:[["OSV.dev","Nov 24"],["GitHub advisory","Nov 24"]],tl:[["24 Nov, 10:05","Patched: OSV lists 4.2.1 as fixed"],["23 Nov, 18:20","Vendor-confirmed: GitHub advisory published"]],posts:[]},
+{id:"cve-2026-3310",kev:0,st:"unverified",score:6.4,sev:"Medium",epss:2,conf:18,upd:"40 minutes ago",title:"Claimed privilege escalation in Orbit Agent",sum:"Several posts describe a local privilege escalation in Orbit Agent. No advisory or vendor statement exists yet, so treat this as a rumour.",aff:["Orbit Agent (versions not stated)"],fix:"None published yet",src:[],tl:[["27 Nov, 11:18","Unverified: first seen on Mastodon"]],posts:["Mastodon: 6 posts, no proof of concept linked"]},
+{id:"cve-2026-1190",kev:0,st:"disputed",score:5.3,sev:"Medium",epss:1,conf:35,upd:"2 days ago",title:"Path traversal in static-serve",sum:"The maintainer states that the reported behaviour is intended and not a vulnerability. NVD has marked the record as disputed.",aff:["static-serve 1.x"],fix:"Not applicable",src:[["NVD","Nov 25"],["Maintainer statement","Nov 25"]],tl:[["25 Nov, 14:44","Disputed: NVD marked the record as disputed"],["24 Nov, 09:10","Corroborated: two sources reported the CVE"]],posts:["Hacker News: “Is static-serve really vulnerable?”"]}
+];
+var tab="all",sel={},qs="";
+function shape(s,c){var b='<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">';
+if(s==="unverified")return b+'<circle cx="6" cy="6" r="4.2" fill="none" stroke="'+c+'" stroke-width="1.6"/></svg>';
+if(s==="corroborated")return b+'<circle cx="6" cy="6" r="4.2" fill="none" stroke="'+c+'" stroke-width="1.6"/><path d="M6 1.8a4.2 4.2 0 0 1 0 8.4z" fill="'+c+'"/></svg>';
+if(s==="vendor")return b+'<circle cx="6" cy="6" r="5" fill="'+c+'"/></svg>';
+if(s==="patched")return b+'<path d="M2 6.4l2.7 2.6L10 3" fill="none" stroke="'+c+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+return b+'<path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="'+c+'" stroke-width="2" stroke-linecap="round"/></svg>'}
+function badge(s){var x=ST[s];return '<span class="badge" style="background:'+x[2]+(s==="disputed"?";border:1px dashed #545454":"")+'">'+shape(s,x[1])+x[0]+'</span>'}
+function kev(){return '<span class="kev"><svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1c.5 2.2 3 3.2 3 6a3 3 0 0 1-6 0c0-1.2.6-1.8 1.2-2.4C4.2 5.4 5 3.2 6 1z" fill="#cfcfcf"/></svg>Exploited in the wild</span>'}
+function up(i){return i.toUpperCase()}
+function bar(p,w){return '<div class="bar"><i style="width:'+p+'%"></i></div>'}
+function tabsUI(){var T=[["all","All"],["kev","Exploited"],["patched","Newly patched"],["disputed","Disputed"]];
+document.getElementById("tabs").innerHTML=T.map(function(t){return '<button type="button" data-t="'+t[0]+'" aria-pressed="'+(tab===t[0])+'">'+t[1]+'</button>'}).join("")}
+function filtersUI(){document.getElementById("fl").innerHTML=Object.keys(ST).map(function(k){return '<label><input type="checkbox" data-s="'+k+'"'+(sel[k]?" checked":"")+'>'+badge(k)+'</label>'}).join("")}
+function render(){
+var on=Object.keys(sel).filter(function(k){return sel[k]});
+var r=D.filter(function(d){
+if(tab==="kev"&&!d.kev)return false;
+if(tab==="patched"&&d.st!=="patched")return false;
+if(tab==="disputed"&&d.st!=="disputed")return false;
+if(on.length&&on.indexOf(d.st)<0)return false;
+if(qs&&(d.id+" "+d.title+" "+d.sum).toLowerCase().indexOf(qs)<0)return false;
+return true});
+document.getElementById("count").textContent=r.length+(r.length===1?" vulnerability":" vulnerabilities");
+var L=document.getElementById("list");
+if(!r.length){L.innerHTML='<div class="empty"><h2>No results'+(qs?" for “"+qs.replace(/[<>&]/g,"")+"”":"")+'</h2><p>Check the spelling, or search by CVE ID such as CVE-2026-1234.</p></div>';return}
+L.innerHTML='<div class="lh"><span>Vulnerability</span><span>Verification</span><span>Severity</span><span>EPSS</span></div>'+r.map(function(d){return '<a class="row" href="#'+d.id+'"><div class="l"><span class="id">'+up(d.id)+'</span>'+(d.kev?kev():"")+'<h3>'+d.title+'</h3><p>Updated '+d.upd+', '+d.src.length+(d.src.length===1?" source":" sources")+'</p></div><div>'+badge(d.st)+'</div><div class="sev"><span>'+d.score+" "+d.sev+'</span>'+bar(d.score*10)+'</div><div class="c">'+d.epss+'%</div></a>'}).join("")}
+function detail(d){var w=WHY[d.st];
+var recs=d.src.length?d.src.map(function(s){return "source_record: "+s[0].toLowerCase().replace(/ /g,"_")+"  fetched "+s[1]}).join("\n"):"source_record: none (community posts only)";
+return '<a class="back" href="#feed">Back to feed</a><div class="dhead"><span class="id">'+up(d.id)+'</span>'+(d.kev?kev():"")+'<h1>'+d.title+'</h1><div class="dmeta">'+badge(d.st)+'<span class="conf">Confidence '+d.conf+bar(d.conf)+'</span><span>'+d.score+" "+d.sev+'</span><span>EPSS '+d.epss+'%</span></div></div>'+
+'<div class="detail"><div><section><h2>Summary</h2><p class="sum">'+d.sum+'</p></section><section><h2>Affected products</h2><ul>'+d.aff.map(function(a){return "<li>"+a+"</li>"}).join("")+'</ul></section><section><h2>Fixed versions</h2><p>'+d.fix+'</p></section><section><h2>Sources</h2>'+(d.src.length?'<ul>'+d.src.map(function(s){return "<li>"+s[0]+", fetched "+s[1]+"</li>"}).join("")+'</ul>':'<p>No authoritative source yet.</p>')+'</section><section><h2>Community discussion</h2>'+(d.posts.length?'<ul>'+d.posts.map(function(p){return "<li>"+p+"</li>"}).join("")+'</ul><p class="note">Summaries of community posts, when shown, are labelled “Summary generated by AI”.</p>':'<p>No linked posts.</p>')+'</section></div>'+
+'<aside class="ev"><h2>Why this status</h2><p><strong>'+ST[d.st][0]+'.</strong> '+w[1]+'</p><pre>rule: '+w[0]+'\n'+recs+'\nconfidence: '+d.conf+'</pre><h2 style="margin-bottom:12px">Status history</h2><ul class="tl">'+d.tl.map(function(t){return "<li>"+t[1]+"<small>"+t[0]+"</small></li>"}).join("")+'</ul></aside></div>'}
+function route(){var h=location.hash.slice(1),d=D.filter(function(x){return x.id===h})[0];
+var lv=h==="live";document.getElementById("liveView").classList.toggle("hidden",!lv);document.getElementById("feedView").classList.toggle("hidden",!!d||lv);
+var dv=document.getElementById("detailView");dv.classList.toggle("hidden",!d);
+if(d){dv.innerHTML=detail(d);document.title=up(d.id)+" | VulnWatch"}else{document.title=lv?"Live threats | VulnWatch":"VulnWatch prototype"}
+window.scrollTo(0,0)}
+document.getElementById("tabs").addEventListener("click",function(e){var t=e.target.getAttribute("data-t");if(t){tab=t;tabsUI();render()}});
+document.getElementById("fl").addEventListener("change",function(e){sel[e.target.getAttribute("data-s")]=e.target.checked;render()});
+document.getElementById("clr").addEventListener("click",function(){sel={};tab="all";qs="";document.getElementById("q").value="";tabsUI();filtersUI();render()});
+document.getElementById("sf").addEventListener("submit",function(e){e.preventDefault();qs=document.getElementById("q").value.trim().toLowerCase();render()});
+document.getElementById("wl").addEventListener("click",function(){document.getElementById("wlnote").textContent="Watchlists are planned for the next phase. This button is a placeholder."});
+var LR="43-43,45-55,58-82,137-137;37-38,43-45,47-51,56-79,96-100,138-141;30-31,42-42,45-49,54-80,98-98,141-142;34-36,40-40,42-42,44-49,61-79,118-119,133-145,159-161,163-164;28-30,32-32,36-36,40-40,42-43,45-48,50-51,62-78,116-117,130-150,152-153;0-0,11-12,28-28,31-37,42-43,46-53,64-76,78-78,102-104,117-117,123-125,127-154,156-165,168-168,179-179;8-20,22-30,33-35,38-38,41-41,43-45,47-48,52-55,64-76,99-107,120-122,124-125,127-173,175-179;0-2,8-48,53-57,63-72,97-110,112-112,114-125,127-179;2-3,7-45,47-47,51-56,64-69,79-82,96-100,103-106,108-108,110-179;8-44,54-55,57-57,65-68,94-98,101-179;7-13,15-42,51-54,66-68,93-98,101-167,170-170,172-175;9-12,21-42,51-54,57-57,93-98,102-160,166-166,170-170;11-11,23-44,52-58,87-88,94-94,96-97,101-158,168-171;8-8,25-48,51-60,86-88,94-94,100-157,168-170;25-48,51-61,85-86,88-89,92-161,168-168;26-61,88-89,91-159,161-161;27-27,29-55,57-57,61-62,89-159,161-161;28-57,63-63,89-158,161-161;28-55,57-58,89-95,97-104,107-107,109-113,116-157;28-54,85-91,95-96,99-103,110-113,116-156,160-161;28-53,86-89,94-94,97-98,100-103,105-114,117-154,160-160;28-51,85-89,98-98,100-101,103-114,117-148,153-153,160-160;29-51,87-88,93-95,97-97,104-114,117-150,153-154,158-159;30-51,87-94,102-102,106-106,108-149,153-153,156-159;31-49,86-95,108-149,155-156;32-48,85-98,100-103,105-150;34-41,49-49,85-113,115-150;33-33,35-40,49-49,83-106,108-114,117-149;34-34,36-40,83-106,109-115,117-117,123-149;37-40,48-49,82-107,109-119,125-147,150-150;37-40,45-46,51-51,81-108,110-118,125-133,136-143;38-41,44-45,54-54,82-108,111-118,126-131,137-142,144-144;40-45,82-108,111-116,127-130,137-143,150-150;44-47,81-109,111-114,127-129,139-143,150-150;46-47,82-110,112-112,127-129,139-144,150-150;47-47,52-55,82-111,114-115,128-129,139-139,142-143,152-152;48-48,50-50,52-59,83-114,128-128,130-130,139-139,142-142;51-60,84-114,130-130,152-152;51-63,85-86,88-88,93-113,138-138,140-141,147-148;51-64,95-112,139-139,141-141,146-148;50-64,95-111,139-140,145-148,150-150;50-66,94-110,140-141,145-148,155-156;50-69,95-109,141-142,145-147,149-150,154-154,156-156,158-160;49-71,96-109,142-142,151-151,159-162;50-72,96-109,143-145,159-163,168-168;51-71,96-109,148-148,152-152,160-161,163-163,170-170;51-70,97-109;52-70,96-109,114-114,155-157,161-161;52-70,96-109,114-114,152-157,161-162,173-173;54-69,96-108,112-114,151-158,161-162;55-69,96-107,112-114,151-162;55-69,97-107,112-113,148-164,172-172;55-67,97-107,112-113,147-164;55-65,97-106,112-112,147-165;55-65,98-105,147-166;54-64,98-105,147-166;54-64,99-104,148-166;54-63,99-103,148-151,157-165;54-60,148-148,159-164,176-176;53-61,160-164,177-177;53-58,177-178;53-56,58-58,162-163,176-177;54-57,163-163,175-176;53-56,174-175;53-56;52-55,124-124;52-54;53-55;54-55;";
+var CT=[["United States",39,-98],["Brazil",-10,-52],["United Kingdom",54,-2],["Germany",51,10],["South Africa",-29,24],["India",21,78],["Japan",36,138],["Australia",-25,134],["Canada",58,-100],["Nigeria",9,8],["Singapore",1,104],["Mexico",23,-102]];
+var TY=["Port scan","Credential stuffing","Web exploit attempt","Botnet traffic","Phishing site online"],SR=["Cloudflare Radar","SANS ISC","GreyNoise","abuse.ch"];
+var FS=[["Cloudflare Radar","Live","12s ago","#252525"],["SANS ISC","Live","48s ago","#252525"],["GreyNoise","Live","1m ago","#252525"],["abuse.ch","Delayed","14m ago","#cfcfcf"],["ransomware.live","Offline","2h ago","transparent"]];
+var EV=[],CN=[],LT=[],last=0,selC=-1;
+function ago(t){var s=Math.floor((Date.now()-t)/1000);return s<5?"just now":s<60?s+"s ago":Math.floor(s/60)+"m ago"}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+function addEv(){var c=Math.floor(Math.random()*CT.length),t=pick(TY);EV.unshift({t:Date.now(),ty:t,c:c,sr:pick(SR),cve:t==="Web exploit attempt"?pick(D).id:""});EV=EV.slice(0,200);CN[c]++;LT[c]=Date.now();last=Date.now()}
+function cdet(){var ev=EV.filter(function(e){return e.c===selC}),tc={};ev.forEach(function(e){tc[e.ty]=(tc[e.ty]||0)+1});
+var ty=Object.keys(tc).sort(function(a,b){return tc[b]-tc[a]}),mx=tc[ty[0]]||1;
+document.getElementById("mdl").innerHTML='<p class="mds">'+ev.length+(ev.length===1?" signal":" signals")+' observed in this session. Most common: '+ty[0]+'.</p><div class="mdt">'+ty.map(function(t){return '<div><span>'+t+'</span><span>'+tc[t]+'</span></div>'+bar(tc[t]/mx*100)}).join("")+'</div><div class="mdr">'+ev.slice(0,5).map(function(e){return '<div class="mdrow"><span class="m">'+ago(e.t)+'</span><span>'+e.ty+'</span><span>'+e.sr+'</span>'+(e.cve?'<a class="id" href="#'+e.cve+'">'+up(e.cve)+'</a>':'<span class="m">No CVE linked</span>')+'</div>'}).join("")+'</div>'}
+function pickC(c){selC=c===selC?-1:c;var m=document.getElementById("md");
+if(selC<0){m.innerHTML='<p class="mdhint">Select a point on the map to see its signals.</p>'}
+else{m.innerHTML='<div class="mdh"><h3>'+CT[c][0]+'</h3><button class="mdx" type="button" id="mdx">Close</button></div><div id="mdl"></div><p class="mdn">Location comes from IP geolocation and can be wrong. It shows where traffic was observed, not who sent it.</p>';document.getElementById("mdx").addEventListener("click",function(){pickC(c)});cdet()}
+liveRender()}
+function liveRender(){var g=document.getElementById("pts").children;
+for(var i=0;i<CT.length;i++){var n=CN[i],el=g[i];el.style.display=n?"":"none";if(!n)continue;
+var d=el.querySelector(".dotc");d.setAttribute("r",4+Math.min(n,10)*.7);d.setAttribute("opacity",Math.max(.35,1-(Date.now()-LT[i])/120000));
+el.querySelector(".ring").setAttribute("opacity",i===selC?1:0);
+el.setAttribute("aria-label",CT[i][0]+", "+n+(n===1?" signal":" signals")+" observed. Open details.")}
+document.getElementById("lvt").textContent=ago(EV[0].t);
+document.getElementById("fs").innerHTML=FS.map(function(f){return '<div class="fs"><span><i class="dot" style="background:'+f[3]+'"></i>'+f[0]+'</span><small>'+f[1]+', '+f[2]+'</small></div>'}).join("");
+var tp=CN.map(function(n,i){return [i,n]}).sort(function(a,b){return b[1]-a[1]}).slice(0,5),mx=tp[0][1]||1;
+document.getElementById("top").innerHTML=tp.map(function(p){return '<div class="tp"><div><span>'+CT[p[0]][0]+'</span><span>'+p[1]+'</span></div>'+bar(p[1]/mx*100)+'</div>'}).join("");
+document.getElementById("ticker").innerHTML=EV.slice(0,10).map(function(e){return '<div class="sig"><span class="m">'+ago(e.t)+'</span><span>'+e.ty+'</span><span>'+CT[e.c][0]+'</span><span>'+e.sr+'</span>'+(e.cve?'<a class="id" href="#'+e.cve+'">'+up(e.cve)+'</a>':'<span class="m">No CVE linked</span>')+'</div>'}).join("");
+if(selC>=0)cdet()}
+function liveInit(){CN=CT.map(function(){return 0});LT=CT.map(function(){return 0});
+var d="";LR.split(";").forEach(function(r,i){if(!r)return;r.split(",").forEach(function(g){var p=g.split("-");for(var c=+p[0];c<=+p[1];c++)d+="M"+(c*4+2)+" "+(i*4+2)+"h0"})});
+document.getElementById("land").setAttribute("d",d);
+var h="";CT.forEach(function(c,i){h+='<g class="pt" data-c="'+i+'" tabindex="0" role="button" transform="translate('+((c[2]+180)*2)+' '+((82-c[1])*2)+')" style="display:none"><circle r="22" fill="transparent"/><circle class="ring" r="15" fill="none" stroke="#fafafa" stroke-width="1.5" opacity="0"/><circle class="dotc" r="5" fill="#cfcfcf"/></g>'});
+var pe=document.getElementById("pts");pe.innerHTML=h;
+pe.addEventListener("click",function(e){var g=e.target.closest(".pt");if(g)pickC(+g.getAttribute("data-c"))});
+pe.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){var g=e.target.closest(".pt");if(g){e.preventDefault();pickC(+g.getAttribute("data-c"))}}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&selC>=0)pickC(selC)});
+for(var i=0;i<24;i++)addEv();EV.forEach(function(e,i){e.t=Date.now()-i*4000-1000});EV.slice().reverse().forEach(function(e){LT[e.c]=e.t});
+liveRender();setInterval(function(){if(Date.now()-last>2500)addEv();liveRender()},1000)}
+window.addEventListener("hashchange",route);
+tabsUI();filtersUI();render();route();liveInit();
+</script>
+</body>
+</html>
