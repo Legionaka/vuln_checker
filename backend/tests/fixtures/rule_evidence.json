@@ -1,0 +1,20 @@
+{
+  "advisory_fixed": {
+    "advisory_id": "GHSA-example-fixed",
+    "summary": "Example advisory with a patched release.",
+    "fixed_versions": [{"product": "Example Product", "version": "2.4.1"}]
+  },
+  "advisory_unfixed": {
+    "advisory_id": "GHSA-example-open",
+    "summary": "Example advisory without a fixed version."
+  },
+  "vendor_dispute": {
+    "advisory_id": "VENDOR-EXAMPLE-1",
+    "status": "disputed",
+    "reason": "The vendor disputes the reported issue."
+  },
+  "community_mention": {
+    "url": "https://community.example.invalid/post/1",
+    "title": "A community mention of a vulnerability"
+  }
+}
