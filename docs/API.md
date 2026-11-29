@@ -7,7 +7,8 @@ Base URL: `/api/v1`. JSON only. This is a draft contract; update it in the same 
 - **Pagination:** cursor based. Request `limit` (default 25, max 100) and `cursor`. Responses include `next_cursor` or `null`.
 - **Dates:** ISO 8601, UTC.
 - **IDs:** CVE IDs in uppercase in bodies (`CVE-2026-1234`), lowercase allowed in paths.
-- **Rate limits:** returned in headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`. Exceeding returns 429 with `Retry-After`.
+- **Rate limits:** public endpoints allow 120 requests per client per minute. `X-RateLimit-Limit` is `120`; `X-RateLimit-Remaining` is the requests left in the current minute; `X-RateLimit-Reset` is the Unix timestamp when the fixed window resets. Exceeding the limit returns 429 with `Retry-After` in seconds. Redis shares counters across API replicas; if Redis is unavailable, the API falls back to process-local counters, so limits are not shared across replicas until Redis recovers.
+- **Frontend origin:** set `FRONTEND_ORIGIN` to the single browser origin allowed to call the public API (default `http://localhost:3000`).
 - **Auth:** public endpoints need no key. Watchlists and alerts need a session or an API key in `Authorization: Bearer <key>` (Phase 2 and 3).
 - **Errors:** `{ "error": { "code": "not_found", "message": "No CVE with that ID." } }`
 
