@@ -199,6 +199,19 @@ def test_detail_and_events_show_attribution_and_audit_trail(
     assert events.status_code == 200
     assert events.json()["items"][0]["evidence"] == [f"source_record:{record.id}"]
 
+    sources = api_client.get(f"/api/v1/cves/{cve.id}/sources")
+    assert sources.status_code == 200
+    assert sources.json()["items"][0]["raw"] is None
+    raw_sources = api_client.get(f"/api/v1/cves/{cve.id}/sources?raw=true")
+    assert raw_sources.json()["items"][0]["raw"]["cve"]["references"][0]["url"].endswith(cve.id)
+
+
+def test_search_route_returns_the_feed_shape(api_client: TestClient, db_session: Session) -> None:
+    _add_cve(db_session, "CVE-2026-32131", title="Searchable example vulnerability")
+    response = api_client.get("/api/v1/search", params={"q": "searchable example"})
+    assert response.status_code == 200
+    assert response.json()["items"][0]["id"] == "CVE-2026-32131"
+
 
 def test_invalid_parameters_and_missing_cve_use_documented_errors(api_client: TestClient) -> None:
     invalid = api_client.get("/api/v1/cves", params={"status": "invented"})
@@ -210,6 +223,18 @@ def test_invalid_parameters_and_missing_cve_use_documented_errors(api_client: Te
     missing = api_client.get("/api/v1/cves/CVE-2026-32199")
     assert missing.status_code == 404
     assert missing.json() == {"error": {"code": "not_found", "message": "No CVE with that ID."}}
+
+
+def test_frontend_origin_can_read_public_api(api_client: TestClient) -> None:
+    response = api_client.options(
+        "/api/v1/cves",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:3000"
 
 
 def test_public_cve_api_enforces_120_requests_per_minute(

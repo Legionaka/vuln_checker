@@ -49,6 +49,18 @@ class SourceSummary(BaseModel):
     attribution: str | None
 
 
+class CveSourceItem(SourceSummary):
+    """Source record with raw data included only on explicit request."""
+
+    raw: dict[str, Any] | None = None
+
+
+class CveSourceList(BaseModel):
+    """Current source records attached to one CVE."""
+
+    items: list[CveSourceItem]
+
+
 class RuleSummary(BaseModel):
     """Rule that produced the current status."""
 

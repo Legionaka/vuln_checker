@@ -21,6 +21,8 @@ from app.schemas.cve import (
     CveDetailResponse,
     CveFeedItem,
     CveListResponse,
+    CveSourceItem,
+    CveSourceList,
     CvssSummary,
     RuleSummary,
     SourceSummary,
@@ -38,6 +40,7 @@ router = APIRouter(
     tags=["cves"],
     dependencies=[Depends(enforce_rate_limit)],
 )
+search_router = APIRouter(tags=["cves"], dependencies=[Depends(enforce_rate_limit)])
 
 RULE_EXPLANATIONS = {
     "r5_disputed": "NVD or a vendor source marks this CVE disputed or rejected.",
@@ -249,6 +252,16 @@ def list_cve_events(
     return VerificationEventList(items=items)
 
 
+@search_router.get("/search", response_model=CveListResponse)
+def search_cves(
+    db: Annotated[Session, Depends(get_db)],
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+) -> CveListResponse:
+    """Search CVE IDs, titles, descriptions, products, and vendors."""
+
+    return list_cves(db=db, q=q)
+
+
 def _source_link(record: SourceRecord) -> str | None:
     payload: Any = record.payload
     cve_data = payload.get("cve") if isinstance(payload, dict) else None
@@ -324,4 +337,45 @@ def get_cve(
         sources=sources,
         rule=rule,
         links=cve.reference_links,
+    )
+
+
+@router.get("/{cve_id}/sources", response_model=CveSourceList)
+def list_cve_sources(
+    cve_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    raw: Annotated[bool, Query()] = False,
+) -> CveSourceList:
+    """List current attributed source records; include payloads only when requested."""
+
+    normalized_id = cve_id.upper()
+    if not CVE_ID_PATTERN.fullmatch(normalized_id):
+        raise _invalid_parameter("CVE ID is invalid.")
+    if db.get(Cve, normalized_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "not_found", "message": "No CVE with that ID."}},
+        )
+    source_rows = db.execute(
+        select(SourceRecord, SourceHealth)
+        .join(SourceHealth, SourceHealth.source == SourceRecord.source)
+        .where(
+            SourceRecord.cve_id == normalized_id,
+            SourceRecord.is_current.is_(True),
+            SourceRecord.withdrawn_at.is_(None),
+        )
+        .order_by(SourceHealth.display_name.asc())
+    ).all()
+    return CveSourceList(
+        items=[
+            CveSourceItem(
+                name=health.display_name,
+                family=record.family,
+                fetched_at=record.fetched_at,
+                link=_source_link(record),
+                attribution=health.attribution_text,
+                raw=record.payload if raw else None,
+            )
+            for record, health in source_rows
+        ]
     )
