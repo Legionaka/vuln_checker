@@ -1,0 +1,84 @@
+{
+  "resultsPerPage": 2,
+  "startIndex": 0,
+  "totalResults": 2,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "timestamp": "2026-11-29T08:00:00.000Z",
+  "vulnerabilities": [
+    {
+      "cve": {
+        "id": "CVE-2025-12345",
+        "sourceIdentifier": "example@example.invalid",
+        "published": "2025-01-01T12:00:00.000Z",
+        "lastModified": "2025-01-04T12:00:00.000Z",
+        "vulnStatus": "Analyzed",
+        "descriptions": [
+          {"lang": "en", "value": "Example software allows remote code execution. A second sentence."}
+        ],
+        "metrics": {
+          "cvssMetricV40": [
+            {
+              "source": "nvd@nist.gov",
+              "type": "Primary",
+              "cvssData": {
+                "version": "4.0",
+                "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+                "baseScore": 9.3,
+                "baseSeverity": "CRITICAL"
+              }
+            }
+          ],
+          "cvssMetricV31": [
+            {
+              "source": "nvd@nist.gov",
+              "type": "Primary",
+              "cvssData": {
+                "version": "3.1",
+                "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                "baseScore": 9.8,
+                "baseSeverity": "CRITICAL"
+              }
+            }
+          ]
+        },
+        "weaknesses": [],
+        "configurations": [
+          {
+            "nodes": [
+              {
+                "operator": "OR",
+                "cpeMatch": [
+                  {
+                    "vulnerable": true,
+                    "criteria": "cpe:2.3:a:example_vendor:example_product:1.0:*:*:*:*:*:*:*",
+                    "matchCriteriaId": "00000000-0000-4000-8000-000000000001"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "references": [
+          {"url": "https://vendor.example.invalid/advisory", "source": "example@example.invalid", "tags": ["Vendor Advisory"]}
+        ]
+      }
+    },
+    {
+      "cve": {
+        "id": "CVE-2024-54321",
+        "sourceIdentifier": "example@example.invalid",
+        "published": "2024-11-16T08:00:00.000Z",
+        "lastModified": "2024-11-18T08:00:00.000Z",
+        "vulnStatus": "Rejected",
+        "descriptions": [
+          {"lang": "en", "value": "Sample Server fails to validate access requests."}
+        ],
+        "metrics": {},
+        "weaknesses": [],
+        "configurations": [],
+        "references": []
+      }
+    }
+  ]
+}

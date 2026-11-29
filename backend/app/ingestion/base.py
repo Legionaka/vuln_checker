@@ -1,0 +1,290 @@
+"""Shared HTTP fetching, source health, and hash-based record history."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from typing import Any
+
+import httpx
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models import SourceHealth, SourceRecord
+
+logger = logging.getLogger(__name__)
+
+
+class SourceFetchError(RuntimeError):
+    """A source could not be fetched or did not return valid JSON."""
+
+
+class BaseIngester:
+    """Common HTTP and persistence behaviour for one data source."""
+
+    max_attempts = 4
+    retryable_statuses = {403, 429}
+
+    def __init__(
+        self,
+        session: Session,
+        source: str,
+        *,
+        client: httpx.Client | None = None,
+        request_interval_seconds: float = 0,
+        sleeper: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.session = session
+        self.source = source
+        self.settings = get_settings()
+        self.request_interval_seconds = request_interval_seconds
+        self.sleeper = sleeper
+        self._last_request_at: float | None = None
+        self._owns_client = client is None
+        self.client = client or httpx.Client(timeout=httpx.Timeout(30.0))
+
+    def close(self) -> None:
+        """Close a client created by this ingester."""
+
+        if self._owns_client:
+            self.client.close()
+
+    def _wait_for_rate_limit(self) -> None:
+        if self._last_request_at is None or self.request_interval_seconds <= 0:
+            return
+        elapsed = time.monotonic() - self._last_request_at
+        delay = self.request_interval_seconds - elapsed
+        if delay > 0:
+            self.sleeper(delay)
+
+    def _mark_attempt(self) -> None:
+        now = datetime.now(UTC)
+        result = self.session.execute(
+            update(SourceHealth)
+            .where(SourceHealth.source == self.source)
+            .values(last_attempt_at=now)
+            .returning(SourceHealth.source)
+        ).scalar_one_or_none()
+        if result is None:
+            self.session.rollback()
+            raise SourceFetchError(f"Source health row is missing for {self.source}.")
+        self.session.commit()
+
+    def _mark_failure(self, status_code: int | None, error_type: str) -> None:
+        health = self.session.execute(
+            select(SourceHealth).where(SourceHealth.source == self.source)
+        ).scalar_one_or_none()
+        if health is None:
+            self.session.rollback()
+            logger.error("Source health row is missing for %s", self.source)
+            return
+        failures = health.consecutive_failures + 1
+        state = "offline" if failures >= health.grace_intervals else "delayed"
+        health.state = state
+        health.last_attempt_at = datetime.now(UTC)
+        health.last_http_status = status_code
+        health.consecutive_failures = failures
+        health.last_error = (
+            f"HTTP {status_code}"
+            if status_code is not None
+            else f"Network or response error ({error_type})"
+        )
+        self.session.commit()
+        logger.warning("Ingestion fetch failed for %s (%s)", self.source, health.last_error)
+
+    def mark_success(self, source_updated_at: datetime | None = None) -> None:
+        """Record a successful run and calculate its visible feed state."""
+
+        now = datetime.now(UTC)
+        health = self.session.execute(
+            select(SourceHealth).where(SourceHealth.source == self.source)
+        ).scalar_one_or_none()
+        if health is None:
+            raise SourceFetchError(f"Source health row is missing for {self.source}.")
+        health.last_attempt_at = now
+        health.last_success_at = now
+        if source_updated_at is not None:
+            health.source_last_updated_at = source_updated_at
+        health.last_http_status = 200
+        health.consecutive_failures = 0
+        health.last_error = None
+        updated_at = health.source_last_updated_at
+        health.state = (
+            "live"
+            if updated_at is not None and now - updated_at <= timedelta(minutes=5)
+            else "delayed"
+        )
+        self.session.commit()
+
+    def fetch_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        headers: dict[str, str] | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        """GET JSON using a descriptive User-Agent and bounded exponential retry."""
+
+        request_headers = {"User-Agent": self.settings.user_agent}
+        if headers:
+            request_headers.update(headers)
+        if api_key:
+            request_headers["apiKey"] = api_key
+
+        for attempt in range(self.max_attempts):
+            self._wait_for_rate_limit()
+            self._last_request_at = time.monotonic()
+            self._mark_attempt()
+            try:
+                response = self.client.get(url, params=params, headers=request_headers)
+            except httpx.RequestError as exc:
+                if attempt + 1 < self.max_attempts:
+                    self.sleeper(min(2**attempt, 30))
+                    continue
+                self._mark_failure(None, type(exc).__name__)
+                raise SourceFetchError(f"Request failed for source {self.source}.") from exc
+
+            if response.status_code in self.retryable_statuses or response.status_code >= 500:
+                if attempt + 1 < self.max_attempts:
+                    self.sleeper(min(2**attempt, 30))
+                    continue
+                self._mark_failure(response.status_code, "HTTPStatusError")
+                raise SourceFetchError(
+                    f"Source {self.source} returned HTTP {response.status_code}."
+                )
+
+            if response.is_error:
+                self._mark_failure(response.status_code, "HTTPStatusError")
+                raise SourceFetchError(
+                    f"Source {self.source} returned HTTP {response.status_code}."
+                )
+
+            try:
+                payload = response.json()
+            except ValueError as exc:
+                self._mark_failure(response.status_code, "InvalidJSON")
+                raise SourceFetchError(f"Source {self.source} returned invalid JSON.") from exc
+            if not isinstance(payload, dict):
+                self._mark_failure(response.status_code, "InvalidJSONShape")
+                raise SourceFetchError(f"Source {self.source} returned an unexpected JSON value.")
+            return payload
+
+        raise AssertionError("Retry loop exited without a result")
+
+    @staticmethod
+    def content_hash(payload: dict[str, Any]) -> str:
+        """Hash a stable UTF-8 JSON serialization of one source record."""
+
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()
+
+    def source_record_changed(self, external_id: str, payload: dict[str, Any]) -> bool:
+        """Check whether this payload differs from the current or withdrawn version."""
+
+        digest = self.content_hash(payload)
+        current = self.session.execute(
+            select(SourceRecord).where(
+                SourceRecord.source == self.source,
+                SourceRecord.external_id == external_id,
+                SourceRecord.is_current.is_(True),
+            )
+        ).scalar_one_or_none()
+        return (
+            current is None
+            or current.content_hash.strip() != digest
+            or current.withdrawn_at is not None
+        )
+
+    def store_source_record(
+        self,
+        *,
+        family: str,
+        external_id: str,
+        cve_id: str,
+        payload: dict[str, Any],
+        source_modified_at: datetime | None = None,
+    ) -> bool:
+        """Store a changed record version and retain the prior version as history."""
+
+        digest = self.content_hash(payload)
+        current = self.session.execute(
+            select(SourceRecord).where(
+                SourceRecord.source == self.source,
+                SourceRecord.external_id == external_id,
+                SourceRecord.is_current.is_(True),
+            )
+        ).scalar_one_or_none()
+        if current is not None and current.content_hash.strip() == digest:
+            if current.withdrawn_at is not None:
+                current.withdrawn_at = None
+                self.session.flush()
+                return True
+            return False
+
+        if current is not None:
+            current.is_current = False
+            self.session.flush()
+
+        previous_version = self.session.execute(
+            select(SourceRecord).where(
+                SourceRecord.source == self.source,
+                SourceRecord.external_id == external_id,
+                SourceRecord.content_hash == digest,
+            )
+        ).scalar_one_or_none()
+        if previous_version is None:
+            self.session.add(
+                SourceRecord(
+                    source=self.source,
+                    family=family,
+                    external_id=external_id,
+                    cve_id=cve_id,
+                    payload=payload,
+                    content_hash=digest,
+                    source_modified_at=source_modified_at,
+                    is_current=True,
+                )
+            )
+        else:
+            previous_version.is_current = True
+            previous_version.fetched_at = datetime.now(UTC)
+            previous_version.withdrawn_at = None
+        self.session.flush()
+        return True
+
+
+def parse_datetime(value: str | None) -> datetime | None:
+    """Parse an ISO timestamp or RFC 2822 Last-Modified value as UTC."""
+
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            parsed = parsedate_to_datetime(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def parse_date(value: str | None) -> date | None:
+    """Parse a YYYY-MM-DD source value."""
+
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
