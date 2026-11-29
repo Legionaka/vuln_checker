@@ -140,6 +140,7 @@ One row per data source. Seeded by the migration and updated by ingestion.
 | `state` | text | no | `'offline'` | `CHECK` in source state values |
 | `poll_interval_seconds` | integer | no | | `CHECK (poll_interval_seconds > 0)` |
 | `grace_intervals` | smallint | no | `3` | Intervals without success before `offline` |
+| `max_data_age_seconds` | integer | yes | | Added in a later migration. When set, `live` also requires the source's own last-updated time within this many seconds (live threat feeds, 300). `NULL` for catalogue sources such as KEV and NVD. |
 | `last_attempt_at` | timestamptz | yes | | |
 | `last_success_at` | timestamptz | yes | | |
 | `source_last_updated_at` | timestamptz | yes | | The source's own last-updated time, when it provides one |
@@ -152,7 +153,7 @@ One row per data source. Seeded by the migration and updated by ingestion.
 
 **Indexes on `source_health`:** `pk_source_health (source)` and `ix_source_health_state (state)`.
 
-**State rules** (computed by the ingestion layer, see docs/DATA_SOURCES.md): `live` when the last success and the source's own last-updated time are within 5 minutes, `delayed` when reachable but older, `offline` after `grace_intervals` intervals without success.
+**State rules** (computed by the ingestion layer, see docs/DATA_SOURCES.md): `live` when the last success is within 1.5 poll intervals (and, if `max_data_age_seconds` is set, the source's own timestamp is within that age), `delayed` when the last success is older but inside the grace period, `offline` after `grace_intervals` poll intervals without success.
 
 ### Seed rows (inserted by the migration)
 

@@ -6,7 +6,7 @@ Verification statuses are set by deterministic rules. No AI model sets, changes 
 
 | Status | Meaning |
 |---|---|
-| Unverified | Only community mentions. No authoritative record. |
+| Unverified | Only community mentions, or only one source family has reported the CVE so far. |
 | Corroborated | At least two independent source families report the CVE. |
 | Vendor-confirmed | A vendor, GitHub or OSV advisory exists. |
 | Patched | An authoritative advisory lists a fixed version. |
@@ -38,7 +38,7 @@ Rules run in this order. The first that matches decides the status.
 | 4 | `r2_two_sources` | Records from two or more non-community families exist | Corroborated |
 | 5 | `r1_community_only` | Only `community` mentions exist | Unverified |
 
-A CVE with a single `cve-record` or `kev` record and nothing else has no matching rule and stays Unverified until a second family appears.
+A CVE with a single `cve-record` or `kev` record and nothing else matches no rule. It is Unverified with rule id `no_match`, and the UI explains it as "Reported by one source so far." Targeted enrichment (fetching the CVE from the other authoritative sources by ID as soon as it is created) normally supplies a second family quickly, so this state should be short-lived for KEV entries.
 
 ## Allowed transitions
 
