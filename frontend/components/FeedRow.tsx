@@ -1,0 +1,33 @@
+import Link from "next/link";
+import type { CveFeedItem } from "@/lib/api";
+import KevChip from "@/components/KevChip";
+import SeverityScore from "@/components/SeverityScore";
+import VerificationBadge from "@/components/VerificationBadge";
+
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(
+    new Date(value),
+  );
+}
+
+export default function FeedRow({ item }: { item: CveFeedItem }) {
+  return (
+    <Link className="feed-row" href={`/cve/${encodeURIComponent(item.id)}`}>
+      <span className="feed-vulnerability">
+        <span className="feed-id">{item.id}</span>
+        <span className="feed-title">{item.title ?? "Title unavailable"}</span>
+        <span className="feed-meta">
+          Updated {formatDate(item.updated_at)} · {item.source_count} {item.source_count === 1 ? "source" : "sources"}
+        </span>
+      </span>
+      <span className="feed-verification">
+        {item.kev && <KevChip />}
+        <VerificationBadge status={item.status} />
+      </span>
+      <span className="feed-severity"><SeverityScore cvss={item.cvss} /></span>
+      <span className="feed-epss" title="EPSS estimates the probability of exploitation in the next 30 days.">
+        EPSS {item.epss === null ? "—" : `${Math.round(item.epss * 100)}%`}
+      </span>
+    </Link>
+  );
+}

@@ -12,11 +12,13 @@ venv/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+celerybeat-schedule*
 
 # Node / Next.js
 node_modules/
 .next/
 out/
+*.tsbuildinfo
 npm-debug.log*
 
 # Editors and operating systems

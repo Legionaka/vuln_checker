@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     app_name: str = "VulnWatch"
     database_url: str = "postgresql+psycopg://vulnwatch:vulnwatch@localhost:5432/vulnwatch"
     redis_url: str = "redis://localhost:6379/0"
+    frontend_origin: str = "http://localhost:3000"
     nvd_api_key: str | None = None
     kev_feed_url: str = (
         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"

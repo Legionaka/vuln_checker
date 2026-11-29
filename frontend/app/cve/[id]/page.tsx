@@ -1,0 +1,93 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { CveDetail, VerificationEvent } from "@/lib/api";
+import { getCve, getCveEvents } from "@/lib/api";
+import EvidencePanel from "@/components/EvidencePanel";
+import KevChip from "@/components/KevChip";
+import SeverityScore from "@/components/SeverityScore";
+import VerificationBadge from "@/components/VerificationBadge";
+
+function field(value: unknown): string {
+  return typeof value === "string" ? value : "Not specified";
+}
+
+export default function CvePage({ params }: { params: Promise<{ id: string }> }) {
+  const [id, setId] = useState("");
+  const [cve, setCve] = useState<CveDetail | null>(null);
+  const [events, setEvents] = useState<VerificationEvent[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { void params.then(({ id: routeId }) => setId(routeId)); }, [params]);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    void Promise.all([getCve(id), getCveEvents(id)])
+      .then(([detail, history]) => { if (active) { setCve(detail); setEvents(history); } })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Couldn't load this CVE.");
+      });
+    return () => { active = false; };
+  }, [id]);
+
+  if (error) return <main className="page-shell detail-error"><h1>Couldn&apos;t load this CVE</h1><p>{error}</p><Link href="/">Return to the vulnerability feed</Link></main>;
+  if (!cve) return <main className="page-shell detail-error"><p>Loading CVE evidence…</p></main>;
+
+  return (
+    <main className="page-shell cve-page">
+      <Link className="back-link" href="/">← Vulnerability feed</Link>
+      <header className="cve-heading">
+        <div className="cve-idline"><span className="identifier">{cve.id}</span>{cve.kev && <KevChip />}</div>
+        <h1>{cve.title ?? cve.id}</h1>
+        <div className="cve-statusline">
+          <VerificationBadge status={cve.status} />
+          <span>Confidence {cve.confidence}</span>
+          <SeverityScore cvss={cve.cvss} />
+        </div>
+      </header>
+      <div className="cve-layout">
+        <div className="cve-content">
+          <section className="detail-section">
+            <h2>Summary</h2>
+            <p className="cve-summary">{cve.summary ?? "No description is available from the current sources."}</p>
+          </section>
+          <section className="detail-section">
+            <h2>Affected products</h2>
+            {cve.affected.length ? (
+              <ul className="detail-list">{cve.affected.map((product, index) => (
+                <li key={`${field(product.vendor)}-${field(product.product)}-${index}`}>
+                  <strong>{field(product.vendor)} · {field(product.product)}</strong>
+                  <span>Versions: {Array.isArray(product.versions) ? product.versions.join(", ") || "Not specified" : "Not specified"}</span>
+                </li>
+              ))}</ul>
+            ) : <p>No affected product versions are listed by NVD.</p>}
+          </section>
+          <section className="detail-section">
+            <h2>Fixed versions</h2>
+            {cve.fixed_versions.length ? (
+              <ul className="detail-list">{cve.fixed_versions.map((version, index) => <li key={index}>{JSON.stringify(version)}</li>)}</ul>
+            ) : <p>No fixed version is recorded by current Stage 1 sources.</p>}
+          </section>
+          <section className="detail-section">
+            <h2>Sources</h2>
+            {cve.sources.length ? (
+              <ul className="source-list">{cve.sources.map((source) => (
+                <li key={`${source.name}-${source.family}`}>
+                  <div><strong>{source.name}</strong><span>{source.family} · fetched {new Date(source.fetched_at).toLocaleString()}</span></div>
+                  {source.attribution && <p>{source.attribution}</p>}
+                  {source.link && <a href={source.link} rel="noreferrer" target="_blank">View source record</a>}
+                </li>
+              ))}</ul>
+            ) : <p>No current source records are attached to this CVE.</p>}
+          </section>
+          <section className="detail-section">
+            <h2>References</h2>
+            {cve.links.length ? <ul className="reference-list">{cve.links.map((link) => <li key={link.url}><a href={link.url} rel="noreferrer" target="_blank">{link.label || link.url}</a></li>)}</ul> : <p>No references supplied.</p>}
+          </section>
+        </div>
+        <EvidencePanel rule={cve.rule} events={events} />
+      </div>
+    </main>
+  );
+}
