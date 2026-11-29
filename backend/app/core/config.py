@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     osv_modified_id_url: str = "https://storage.googleapis.com/osv-vulnerabilities/modified_id.csv"
     osv_record_base_url: str = "https://storage.googleapis.com/osv-vulnerabilities"
     epss_csv_url: str = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+    ghsa_poll_interval_seconds: int = Field(default=1800, ge=60)
+    osv_poll_interval_seconds: int = Field(default=3600, ge=60)
+    epss_poll_interval_seconds: int = Field(default=86400, ge=60)
     kev_feed_url: str = (
         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
     )
