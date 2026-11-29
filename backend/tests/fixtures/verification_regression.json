@@ -1,0 +1,52 @@
+[
+  {
+    "id": "CVE-2026-41001",
+    "expected_status": "unverified",
+    "expected_confidence": 32,
+    "age_days": 91,
+    "epss_score": "0.80",
+    "in_kev": false,
+    "nvd_status": "Analyzed",
+    "records": ["nvd", "score"]
+  },
+  {
+    "id": "CVE-2026-41002",
+    "expected_status": "corroborated",
+    "expected_confidence": 70,
+    "age_days": 4,
+    "epss_score": "0.55",
+    "in_kev": true,
+    "nvd_status": "Analyzed",
+    "records": ["nvd", "kev"]
+  },
+  {
+    "id": "CVE-2026-41003",
+    "expected_status": "vendor_confirmed",
+    "expected_confidence": 44,
+    "age_days": 10,
+    "epss_score": "0.25",
+    "in_kev": false,
+    "nvd_status": "Analyzed",
+    "records": ["ghsa_unfixed"]
+  },
+  {
+    "id": "CVE-2026-41004",
+    "expected_status": "patched",
+    "expected_confidence": 51,
+    "age_days": 7,
+    "epss_score": "0.90",
+    "in_kev": false,
+    "nvd_status": "Analyzed",
+    "records": ["ghsa_fixed"]
+  },
+  {
+    "id": "CVE-2026-41005",
+    "expected_status": "disputed",
+    "expected_confidence": 35,
+    "age_days": 1,
+    "epss_score": "0.10",
+    "in_kev": false,
+    "nvd_status": "Rejected",
+    "records": ["nvd"]
+  }
+]

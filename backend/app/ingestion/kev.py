@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.ingestion.base import BaseIngester, SourceFetchError, parse_date, parse_datetime
-from app.models import Cve, SourceRecord
+from app.models import Cve
 
 SOURCE = "cisa_kev"
 FAMILY = "kev"
@@ -36,7 +35,6 @@ class KevIngester(BaseIngester):
             if payload.get("count") is not None and payload["count"] != len(entries):
                 raise SourceFetchError("CISA KEV count does not match its vulnerabilities array.")
 
-            present_ids: set[str] = set()
             changed_count = 0
             for raw_entry in entries:
                 if not isinstance(raw_entry, dict):
@@ -45,17 +43,15 @@ class KevIngester(BaseIngester):
                 if not isinstance(cve_id, str):
                     raise SourceFetchError("CISA KEV entry has no cveID.")
                 cve_id = cve_id.upper()
-                present_ids.add(cve_id)
                 self.count_record(cve_id, cve_id, raw_entry)
                 changed = self._ingest_entry(cve_id, raw_entry)
                 changed_count += int(changed)
 
-            self._mark_withdrawn(present_ids)
             self.session.commit()
             self.mark_success(parse_datetime(payload.get("dateReleased")))
             return changed_count
         except Exception:
-            self.session.rollback()
+            self.rollback_run()
             raise
         finally:
             self.close()
@@ -105,20 +101,3 @@ class KevIngester(BaseIngester):
             source_modified_at=parse_datetime(raw_entry.get("dateAdded")),
         )
         return True
-
-    def _mark_withdrawn(self, present_ids: set[str]) -> None:
-        """Mark catalog removals withdrawn while retaining their raw history."""
-
-        records = self.session.execute(
-            select(SourceRecord).where(
-                SourceRecord.source == SOURCE,
-                SourceRecord.is_current.is_(True),
-                SourceRecord.withdrawn_at.is_(None),
-            )
-        ).scalars()
-        withdrawn_at = datetime.now(UTC)
-        for record in records:
-            if record.external_id in present_ids:
-                continue
-            record.withdrawn_at = withdrawn_at
-            self.session.execute(update(Cve).where(Cve.id == record.cve_id).values(in_kev=False))

@@ -1,10 +1,11 @@
 """Fixture-driven tests for all five verification rules and their precedence."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.models import Cve, SourceRecord
+from app.models import Advisory, Cve, SourceRecord
 from app.verification.rules import (
     evaluate_rules,
     r1_community_only,
@@ -72,6 +73,19 @@ def _advisory(record_id: int = 3, *, fixed: bool = False) -> SourceRecord:
     return _record(record_id, f"advisory-{record_id}", "advisory", payload)
 
 
+def _advisory_row(record: SourceRecord, *, fixed: bool = False) -> Advisory:
+    return Advisory(
+        id=record.id,
+        source=record.source,
+        external_id=record.external_id,
+        cve_id=record.cve_id,
+        aliases=[record.cve_id],
+        affected=[],
+        fixed_versions=[{"package": "example", "version": "2.4.1"}] if fixed else [],
+        source_record_id=record.id,
+    )
+
+
 def test_r5_disputed_match_nonmatch_and_precedence() -> None:
     rejected = _nvd_record(status="Rejected")
     cve = _cve(nvd_vuln_status="Rejected")
@@ -85,29 +99,65 @@ def test_r5_disputed_match_nonmatch_and_precedence() -> None:
         _fixture("rule_evidence.json")["vendor_dispute"],
     )
     assert r5_disputed(_cve(), [vendor_dispute]).status == "disputed"
-    assert evaluate_rules(cve, [rejected, _advisory(fixed=True)]).rule_id == "r5_disputed"
+    advisory_record = _advisory(fixed=True)
+    assert (
+        evaluate_rules(
+            cve, [rejected, advisory_record], [_advisory_row(advisory_record, fixed=True)]
+        ).rule_id
+        == "r5_disputed"
+    )
 
 
 def test_r4_fixed_version_match_nonmatch_and_precedence() -> None:
     fixed = _advisory(fixed=True)
-    assert r4_fixed_version(_cve(), [fixed]).status == "patched"
-    assert r4_fixed_version(_cve(), [_advisory(fixed=False)]) is None
-    assert evaluate_rules(_cve(), [fixed]).rule_id == "r4_fixed_version"
+    fixed_row = _advisory_row(fixed, fixed=True)
+    assert r4_fixed_version(_cve(), [fixed], [fixed_row]).status == "patched"
+    assert r4_fixed_version(_cve(), [_advisory(fixed=False)], []) is None
+    assert evaluate_rules(_cve(), [fixed], [fixed_row]).rule_id == "r4_fixed_version"
+    withdrawn = _advisory_row(fixed, fixed=True)
+    withdrawn_at = datetime.now(UTC)
+    withdrawn.withdrawn_at = withdrawn_at
+    fixed.withdrawn_at = withdrawn_at
+    assert r4_fixed_version(_cve(), [fixed], [withdrawn]) is None
+    vendor_fixed = _record(
+        11,
+        "vendor-feed",
+        "vendor",
+        _fixture("rule_evidence.json")["vendor_fixed"],
+    )
+    assert r4_fixed_version(_cve(), [vendor_fixed]) is not None
+    assert r3_vendor_advisory(_cve(), [fixed], [withdrawn]) is None
+    result = evaluate_rules(_cve(), [_nvd_record(), _kev_record(), fixed], [withdrawn])
+    assert result is not None and result.rule_id == "r2_two_sources"
 
 
 def test_r3_vendor_advisory_match_nonmatch_and_precedence() -> None:
     advisory = _advisory(fixed=False)
-    assert r3_vendor_advisory(_cve(), [advisory]).status == "vendor_confirmed"
-    assert r3_vendor_advisory(_cve(), [_nvd_record()]) is None
-    assert evaluate_rules(_cve(), [_nvd_record(), _kev_record(), advisory]).rule_id == (
-        "r3_vendor_advisory"
+    advisory_row = _advisory_row(advisory)
+    assert r3_vendor_advisory(_cve(), [advisory], [advisory_row]).status == "vendor_confirmed"
+    assert r3_vendor_advisory(_cve(), [_nvd_record()], []) is None
+    vendor_record = _record(
+        12,
+        "vendor-feed",
+        "vendor",
+        _fixture("rule_evidence.json")["vendor_confirmed"],
     )
+    assert r3_vendor_advisory(_cve(), [vendor_record], []).status == "vendor_confirmed"
+    result = evaluate_rules(_cve(), [_nvd_record(), _kev_record(), advisory], [advisory_row])
+    assert result is not None and result.rule_id == "r3_vendor_advisory"
 
 
 def test_r2_two_sources_match_nonmatch_and_precedence() -> None:
     evidence = [_nvd_record(), _kev_record()]
     assert r2_two_sources(_cve(), evidence).status == "corroborated"
     assert r2_two_sources(_cve(), [_nvd_record()]) is None
+    same_family = [
+        _record(8, "osv", "advisory", {}),
+        _record(9, "ghsa", "advisory", {}),
+        _record(10, "epss", "score", {}),
+    ]
+    assert r2_two_sources(_cve(), same_family) is None
+    assert r2_two_sources(_cve(), [*same_family, _kev_record()]) is not None
     community = _record(
         5,
         "community-posts",

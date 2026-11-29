@@ -86,7 +86,6 @@ class NvdIngester(BaseIngester):
                         self.count_record(cve_id.upper(), cve_id.upper(), result)
                     changed_count += int(self._ingest_entry(result))
 
-                self.session.commit()
                 if not results or start_index + len(results) >= total:
                     break
                 start_index += len(results)
@@ -94,7 +93,7 @@ class NvdIngester(BaseIngester):
             self.mark_success(source_updated_at)
             return changed_count
         except Exception:
-            self.session.rollback()
+            self.rollback_run()
             raise
         finally:
             self.close()

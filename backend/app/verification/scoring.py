@@ -27,7 +27,11 @@ def calculate_confidence(
 
     settings = settings or get_settings()
     now = (now or datetime.now(UTC)).astimezone(UTC)
-    active = [record for record in records if record.is_current and record.withdrawn_at is None]
+    active = [
+        record
+        for record in records
+        if record.is_current and record.withdrawn_at is None and record.family != "score"
+    ]
     families = {record.family for record in active}
 
     authority_weight = Decimal(settings.confidence_weight_source_authority)
@@ -36,7 +40,7 @@ def calculate_confidence(
     )
     authority_score = authority_weight * authority_factor
 
-    non_community_families = families - {"community"}
+    non_community_families = families - {"community", "score"}
     corroboration_weight = Decimal(settings.confidence_weight_corroboration)
     family_count = len(non_community_families)
     corroboration_score = (

@@ -67,6 +67,36 @@ def test_kev_ingestion_is_idempotent_and_keeps_changed_payload_history(
     client.close()
 
 
+def test_kev_record_missing_from_later_full_feed_is_not_withdrawn(
+    db_session: Session,
+) -> None:
+    """Catalog absence alone does not retract a KEV record or its verification evidence."""
+
+    initial = _load_fixture()
+    later = {
+        **initial,
+        "count": 1,
+        "vulnerabilities": [initial["vulnerabilities"][0]],
+    }
+    client, _ = _client_for([initial, later])
+    ingester = KevIngester(db_session, client=client)
+    assert ingester.run() == 2
+    assert ingester.run() == 0
+
+    missing_id = initial["vulnerabilities"][1]["cveID"]
+    missing_record = db_session.scalar(
+        select(SourceRecord).where(
+            SourceRecord.source == "cisa_kev",
+            SourceRecord.external_id == missing_id,
+            SourceRecord.is_current.is_(True),
+        )
+    )
+    assert missing_record is not None and missing_record.withdrawn_at is None
+    missing_cve = db_session.get(Cve, missing_id)
+    assert missing_cve is not None and missing_cve.in_kev is True
+    client.close()
+
+
 @pytest.mark.parametrize("status_code", [403, 429, 503])
 def test_kev_ingestion_retries_transient_response(db_session: Session, status_code: int) -> None:
     payload = _load_fixture()

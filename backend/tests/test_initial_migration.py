@@ -197,6 +197,36 @@ def test_initial_migration_constraints_and_downgrade() -> None:
             for sql, params in event_cases:
                 _assert_rejected(connection, sql, params)
 
+            reason_sql = (
+                "INSERT INTO verification_event "
+                "(cve_id, old_status, new_status, rule_id, reason, confidence) "
+                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id"
+            )
+            reason_event = connection.execute(
+                reason_sql,
+                (
+                    "CVE-2026-12345",
+                    None,
+                    "unverified",
+                    "r1_community_only",
+                    "initial",
+                    0,
+                ),
+            ).fetchone()
+            assert reason_event is not None
+            _assert_rejected(
+                connection,
+                reason_sql,
+                (
+                    "CVE-2026-12345",
+                    None,
+                    "unverified",
+                    "r1_community_only",
+                    "source_disappeared",
+                    0,
+                ),
+            )
+
             event_id = connection.execute(
                 event_sql,
                 ("CVE-2026-12345", None, "unverified", "r1_community_only", 0),
@@ -215,6 +245,16 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 psycopg.errors.RaiseException,
             )
 
+        command.downgrade(migration_config, "0002_advisories_and_scores")
+        with create_engine(migration_url).connect() as migrated_connection:
+            reason_column_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM information_schema.columns "
+                    "WHERE table_name = 'verification_event' AND column_name = 'reason'"
+                )
+            ).scalar_one()
+            assert reason_column_count == 0
+        command.upgrade(migration_config, "head")
         command.downgrade(migration_config, "base")
         with create_engine(migration_url).connect() as migrated_connection:
             tables = (

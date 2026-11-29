@@ -109,7 +109,7 @@ class GhsaIngester(BaseIngester):
                 logger.info("Skipped %d GitHub advisories without CVE aliases", skipped_count)
             return changed_count
         except Exception:
-            self.session.rollback()
+            self.rollback_run()
             raise
         finally:
             self.close()

@@ -23,6 +23,7 @@ class VerificationEvent(Base):
     new_status: Mapped[str] = mapped_column(Text, nullable=False)
     rule_id: Mapped[str] = mapped_column(Text, nullable=False)
     rule_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="1")
+    reason: Mapped[str | None] = mapped_column(Text)
     evidence: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )

@@ -17,7 +17,7 @@ Column-level definition for the first Alembic migration: `cve`, `source_record`,
 | Name | Values |
 |---|---|
 | status | `unverified`, `corroborated`, `vendor_confirmed`, `patched`, `disputed` |
-| family | `cve-record`, `kev`, `advisory`, `vendor`, `community`, `score` (Stage 2; excluded from corroboration/source counts) |
+| family | `cve-record`, `kev`, `advisory`, `vendor`, `community` |
 | source state | `live`, `delayed`, `offline` |
 | severity | `none`, `low`, `medium`, `high`, `critical` (derived, see `cve.severity`) |
 
@@ -112,6 +112,7 @@ Append-only audit trail. Rows are never updated or deleted. Enforce this with a 
 | `new_status` | text | no | | `CHECK` in status values |
 | `rule_id` | text | no | | For example `r2_two_sources`. Later `manual_dispute`. |
 | `rule_version` | text | no | `'1'` | Version of the rule set used |
+| `reason` | text | yes | | Added in migration `0003`. Why the evaluation ran. `CHECK (reason IN ('initial','evidence_added','evidence_changed','evidence_withdrawn','dispute_withdrawn','rule_change'))`. `NULL` only for rows written before 0003. |
 | `evidence` | jsonb | no | `'[]'` | Snapshot list of `{ "source_record_id", "source", "family", "content_hash" }`. A snapshot, so the trail stays readable after a record is superseded. The API renders `source_record_id` as `"source_record:<id>"`. |
 | `confidence` | smallint | no | | Score after the change. `CHECK (confidence BETWEEN 0 AND 100)` |
 | `created_at` | timestamptz | no | `now()` | |
@@ -173,39 +174,9 @@ One row per data source. Seeded by the migration and updated by ingestion.
 source_health 1 --- * source_record * --- 1 cve 1 --- * verification_event
 ```
 
-## Stage 2 extension (migration `0002_advisories_and_scores`)
-
-The `score` family identifies non-corroborating probability data such as EPSS. It is permitted by the `source_health.family` and `source_record.family` checks, but score-family records are excluded from verification corroboration and `cve.source_count`. EPSS runs are tracked in `source_health` and do not create per-CVE `source_record` rows.
-
-### Table `advisory`
-
-One normalized advisory linked to a source payload and CVE.
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | bigint | no | identity | **PK** |
-| `source` | text | no | | **FK** to `source_health(source)` |
-| `external_id` | text | no | | Source ID, such as GHSA ID or OSV ID |
-| `cve_id` | text | no | | **FK** to `cve(id)` `ON DELETE CASCADE` |
-| `aliases` | text[] | no | `{}` | Source aliases |
-| `summary` | text | yes | | Advisory summary |
-| `url` | text | yes | | Source advisory URL |
-| `affected` | jsonb | no | `[]` | List of affected ecosystem/package/range or version objects |
-| `fixed_versions` | jsonb | no | `[]` | List of package/version objects |
-| `source_record_id` | bigint | no | | **FK** to `source_record(id)` |
-| `published_at` | timestamptz | yes | | |
-| `modified_at` | timestamptz | yes | | |
-| `withdrawn_at` | timestamptz | yes | | Withdrawn advisories are ignored by verification |
-| `created_at` | timestamptz | no | `now()` | |
-| `updated_at` | timestamptz | no | `now()` | Maintained by `set_updated_at()` trigger |
-
-Constraints and indexes: `UNIQUE (source, external_id)`, index on `cve_id`, and partial index on `withdrawn_at` where null.
-
-Migration 0002 seeds `osv` (`advisory`, 3600 seconds), `ghsa` (`advisory`, 1800 seconds), and `epss` (`score`, 86400 seconds) in `source_health`, with their confirmed attribution and licence terms as recorded in docs/DATA_SOURCES.md.
-
 ## Migration notes
 
 1. One migration named `0001_initial_schema`. Create extensions, functions, tables, indexes, triggers and seed rows in that order. Provide a working `downgrade`.
 2. Generated columns (`severity`, `search_vector`) use `sa.Computed(..., persisted=True)`. Partial and GIN indexes use `postgresql_where` and `postgresql_using`.
-3. Migration 0001 creates the Stage 1 tables above. Later-stage tables are added only by their stage migration; migration 0002 adds the Stage 2 advisory table described above.
+3. Do not add tables that are not listed here. Community, advisory, attack observation and watchlist tables come in later stages.
 4. Add a test that applies the migration to an empty database, checks each constraint rejects bad data, and confirms `downgrade` removes everything.

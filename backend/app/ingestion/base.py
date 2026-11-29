@@ -15,6 +15,7 @@ from typing import Any, cast
 import httpx
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.session import SessionTransaction
 
 from app.core.config import get_settings
 from app.models import Cve, SourceHealth, SourceRecord
@@ -58,6 +59,7 @@ class BaseIngester:
         self.request_interval_seconds = request_interval_seconds
         self.sleeper = sleeper
         self._last_request_at: float | None = None
+        self._run_transaction: SessionTransaction | None = None
         self._owns_client = client is None
         self.client = client or httpx.Client(timeout=httpx.Timeout(30.0))
         self.stats = IngestionStats()
@@ -77,6 +79,8 @@ class BaseIngester:
             self.sleeper(delay)
 
     def _mark_attempt(self) -> None:
+        if self._run_transaction is None or not self._run_transaction.is_active:
+            self._run_transaction = self.session.begin_nested()
         now = datetime.now(UTC)
         result = self.session.execute(
             update(SourceHealth)
@@ -85,16 +89,16 @@ class BaseIngester:
             .returning(SourceHealth.source)
         ).scalar_one_or_none()
         if result is None:
-            self.session.rollback()
+            self.rollback_run()
             raise SourceFetchError(f"Source health row is missing for {self.source}.")
-        self.session.commit()
+        self.session.flush()
 
     def _mark_failure(self, status_code: int | None, error_type: str) -> None:
+        self.rollback_run()
         health = self.session.execute(
             select(SourceHealth).where(SourceHealth.source == self.source)
         ).scalar_one_or_none()
         if health is None:
-            self.session.rollback()
             logger.error("Source health row is missing for %s", self.source)
             return
         failures = health.consecutive_failures + 1
@@ -134,6 +138,12 @@ class BaseIngester:
             else "delayed"
         )
         self.session.commit()
+
+    def rollback_run(self) -> None:
+        """Roll back only this ingester's savepoint, preserving caller work."""
+
+        if self._run_transaction is not None and self._run_transaction.is_active:
+            self._run_transaction.rollback()
 
     def fetch_response(
         self,

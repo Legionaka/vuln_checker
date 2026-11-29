@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app.models import Cve, SourceRecord
+from app.models import Advisory, Cve, SourceRecord
 
 Status = Literal["unverified", "corroborated", "vendor_confirmed", "patched", "disputed"]
 
@@ -25,7 +25,22 @@ VerificationRule = Callable[[Cve, Sequence[SourceRecord]], RuleMatch | None]
 
 
 def _active(records: Sequence[SourceRecord]) -> list[SourceRecord]:
-    return [record for record in records if record.is_current and record.withdrawn_at is None]
+    return [
+        record
+        for record in records
+        if record.is_current and record.withdrawn_at is None and record.family != "score"
+    ]
+
+
+def _active_advisory_records(
+    records: Sequence[SourceRecord], advisories: Sequence[Advisory]
+) -> list[tuple[Advisory, SourceRecord]]:
+    active_records = {record.id: record for record in _active(records)}
+    return [
+        (advisory, active_records[advisory.source_record_id])
+        for advisory in advisories
+        if advisory.withdrawn_at is None and advisory.source_record_id in active_records
+    ]
 
 
 def _matches_vendor_dispute(payload: dict[str, Any]) -> bool:
@@ -74,15 +89,27 @@ def r5_disputed(cve: Cve, records: Sequence[SourceRecord]) -> RuleMatch | None:
     )
 
 
-def r4_fixed_version(cve: Cve, records: Sequence[SourceRecord]) -> RuleMatch | None:
+def r4_fixed_version(
+    cve: Cve,
+    records: Sequence[SourceRecord],
+    advisories: Sequence[Advisory] = (),
+) -> RuleMatch | None:
     """Mark a CVE patched when an advisory or vendor record gives a fix."""
 
     del cve
     evidence = [
         record
         for record in _active(records)
-        if record.family in {"advisory", "vendor"} and _has_fixed_version(record.payload)
+        if record.family == "vendor" and _has_fixed_version(record.payload)
     ]
+    for advisory, source_record in _active_advisory_records(records, advisories):
+        if any(
+            isinstance(item, dict)
+            and isinstance(item.get("version"), str)
+            and item["version"].strip()
+            for item in advisory.fixed_versions
+        ):
+            evidence.append(source_record)
     if not evidence:
         return None
     return RuleMatch(
@@ -93,11 +120,17 @@ def r4_fixed_version(cve: Cve, records: Sequence[SourceRecord]) -> RuleMatch | N
     )
 
 
-def r3_vendor_advisory(cve: Cve, records: Sequence[SourceRecord]) -> RuleMatch | None:
+def r3_vendor_advisory(
+    cve: Cve,
+    records: Sequence[SourceRecord],
+    advisories: Sequence[Advisory] = (),
+) -> RuleMatch | None:
     """Confirm a CVE when a vendor or advisory record exists."""
 
     del cve
-    evidence = [record for record in _active(records) if record.family in {"advisory", "vendor"}]
+    evidence = [record for record in _active(records) if record.family == "vendor"]
+    evidence.extend(record for _, record in _active_advisory_records(records, advisories))
+    evidence = list({record.id: record for record in evidence}.values())
     if not evidence:
         return None
     return RuleMatch(
@@ -112,7 +145,9 @@ def r2_two_sources(cve: Cve, records: Sequence[SourceRecord]) -> RuleMatch | Non
     """Corroborate a CVE when at least two non-community families report it."""
 
     del cve
-    evidence = [record for record in _active(records) if record.family != "community"]
+    evidence = [
+        record for record in _active(records) if record.family not in {"community", "score"}
+    ]
     families = {record.family for record in evidence}
     if len(families) < 2:
         return None
@@ -148,11 +183,18 @@ RULES: tuple[VerificationRule, ...] = (
 )
 
 
-def evaluate_rules(cve: Cve, records: Sequence[SourceRecord]) -> RuleMatch | None:
+def evaluate_rules(
+    cve: Cve,
+    records: Sequence[SourceRecord],
+    advisories: Sequence[Advisory] = (),
+) -> RuleMatch | None:
     """Return the first match in the documented rule order."""
 
     for rule in RULES:
-        result = rule(cve, records)
+        if rule is r3_vendor_advisory or rule is r4_fixed_version:
+            result = rule(cve, records, advisories)
+        else:
+            result = rule(cve, records)
         if result is not None:
             return result
     return None

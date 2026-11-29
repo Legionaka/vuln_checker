@@ -8,13 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ingestion.ghsa import GhsaIngester
-from app.models import Advisory, Cve, SourceRecord
+from app.models import Advisory, Cve, SourceRecord, VerificationEvent
 
-FIXTURE = Path(__file__).parent / "fixtures" / "ghsa_sample.json"
+FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURE = FIXTURES / "ghsa_sample.json"
 
 
 def _fixture() -> list[dict[str, Any]]:
@@ -136,3 +138,177 @@ def test_ghsa_follows_pagination_and_uses_rate_limit_retry_header(db_session: Se
     )
     assert attempts == 3
     assert delays == [3]
+
+
+@pytest.mark.parametrize("missing_mode", ["empty", "other-record"])
+def test_missing_or_empty_ghsa_response_does_not_retract_existing_evidence(
+    db_session: Session,
+    missing_mode: str,
+) -> None:
+    """A missing advisory or empty successful page never infers a withdrawal."""
+
+    cve_id = "CVE-2026-88888"
+    db_session.add(
+        Cve(id=cve_id, status="patched", confidence=90, in_kev=False, nvd_vuln_status=None)
+    )
+    record = SourceRecord(
+        source="ghsa",
+        family="advisory",
+        external_id="GHSA-abcd-1234-efgh",
+        cve_id=cve_id,
+        payload={"ghsa_id": "GHSA-abcd-1234-efgh"},
+        content_hash="e" * 64,
+        is_current=True,
+    )
+    db_session.add(record)
+    db_session.flush()
+    db_session.add(
+        Advisory(
+            source="ghsa",
+            external_id=record.external_id,
+            cve_id=cve_id,
+            aliases=[cve_id],
+            affected=[],
+            fixed_versions=[{"package": "sample-package", "version": "1.2.3"}],
+            source_record_id=record.id,
+        )
+    )
+    db_session.flush()
+
+    payload = json.loads((FIXTURES / "ghsa_empty.json").read_text(encoding="utf-8"))
+    if missing_mode == "other-record":
+        unrelated = _fixture()[0]
+        unrelated["ghsa_id"] = "GHSA-other-1234-abcd"
+        unrelated["cve_id"] = "CVE-2026-88887"
+        unrelated["identifiers"] = [{"type": "CVE", "value": "CVE-2026-88887"}]
+        payload = [unrelated]
+    expected_changed = 0 if missing_mode == "empty" else 1
+    assert (
+        GhsaIngester(
+            db_session,
+            client=_client(payload),
+            sleeper=lambda _delay: None,
+        ).run()
+        == expected_changed
+    )
+    assert db_session.get(Cve, cve_id).status == "patched"
+    assert record.is_current is True and record.withdrawn_at is None
+    assert db_session.scalar(select(func.count()).select_from(VerificationEvent)) == 0
+
+
+def test_ghsa_partial_page_failure_rolls_back_retraction_before_verification(
+    db_session: Session,
+) -> None:
+    """A failed later page cannot commit a partial withdrawal that might be verified."""
+
+    cve_id = "CVE-2026-88886"
+    db_session.add(
+        Cve(id=cve_id, status="patched", confidence=90, in_kev=False, nvd_vuln_status=None)
+    )
+    raw = _fixture()[0]
+    raw["cve_id"] = cve_id
+    raw["identifiers"] = [{"type": "CVE", "value": cve_id}]
+    raw["withdrawn_at"] = None
+    record = SourceRecord(
+        source="ghsa",
+        family="advisory",
+        external_id=raw["ghsa_id"],
+        cve_id=cve_id,
+        payload=raw,
+        content_hash="9" * 64,
+        is_current=True,
+    )
+    db_session.add(record)
+    db_session.flush()
+    advisory = Advisory(
+        source="ghsa",
+        external_id=record.external_id,
+        cve_id=cve_id,
+        aliases=[cve_id],
+        affected=[],
+        fixed_versions=[{"package": "sample-package", "version": "1.2.3"}],
+        source_record_id=record.id,
+    )
+    db_session.add(advisory)
+    db_session.flush()
+
+    withdrawn = json.loads(json.dumps(raw))
+    withdrawn["updated_at"] = "2025-01-05T12:00:00Z"
+    withdrawn["withdrawn_at"] = "2025-01-05T12:00:00Z"
+    attempts = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                200,
+                json=[withdrawn],
+                headers={
+                    "Link": '<https://api.github.com/advisories?per_page=100&page=2>; rel="next"'
+                },
+            )
+        outage = json.loads((FIXTURES / "ghsa_outage.json").read_text(encoding="utf-8"))
+        return httpx.Response(503, json=outage)
+
+    with pytest.raises(Exception, match="returned HTTP 503"):
+        GhsaIngester(
+            db_session,
+            client=httpx.Client(transport=httpx.MockTransport(handler)),
+            sleeper=lambda _delay: None,
+        ).run()
+    db_session.expire_all()
+    assert db_session.get(Cve, cve_id).status == "patched"
+    assert db_session.get(Advisory, advisory.id).withdrawn_at is None
+    assert (
+        db_session.scalar(
+            select(func.count()).select_from(SourceRecord).where(SourceRecord.cve_id == cve_id)
+        )
+        == 1
+    )
+
+
+def test_ghsa_source_outage_does_not_retract_existing_evidence(db_session: Session) -> None:
+    """A repeated source outage leaves current advisory evidence and CVE status untouched."""
+
+    cve_id = "CVE-2026-88889"
+    db_session.add(
+        Cve(id=cve_id, status="patched", confidence=90, in_kev=False, nvd_vuln_status=None)
+    )
+    record = SourceRecord(
+        source="ghsa",
+        family="advisory",
+        external_id="GHSA-abcd-1234-efgh",
+        cve_id=cve_id,
+        payload={"ghsa_id": "GHSA-abcd-1234-efgh"},
+        content_hash="f" * 64,
+        is_current=True,
+    )
+    db_session.add(record)
+    db_session.flush()
+    db_session.add(
+        Advisory(
+            source="ghsa",
+            external_id=record.external_id,
+            cve_id=cve_id,
+            aliases=[cve_id],
+            affected=[],
+            fixed_versions=[{"package": "sample-package", "version": "1.2.3"}],
+            source_record_id=record.id,
+        )
+    )
+    db_session.flush()
+
+    def unavailable(_request: httpx.Request) -> httpx.Response:
+        outage = json.loads((FIXTURES / "ghsa_outage.json").read_text(encoding="utf-8"))
+        return httpx.Response(503, json=outage)
+
+    with pytest.raises(Exception, match="returned HTTP 503"):
+        GhsaIngester(
+            db_session,
+            client=httpx.Client(transport=httpx.MockTransport(unavailable)),
+            sleeper=lambda _delay: None,
+        ).run()
+    assert db_session.get(Cve, cve_id).status == "patched"
+    assert record.is_current is True and record.withdrawn_at is None
+    assert db_session.scalar(select(func.count()).select_from(VerificationEvent)) == 0

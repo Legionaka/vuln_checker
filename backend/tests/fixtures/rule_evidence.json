@@ -13,6 +13,16 @@
     "status": "disputed",
     "reason": "The vendor disputes the reported issue."
   },
+  "vendor_confirmed": {
+    "advisory_id": "VENDOR-EXAMPLE-2",
+    "status": "confirmed",
+    "summary": "The vendor confirms the reported issue."
+  },
+  "vendor_fixed": {
+    "advisory_id": "VENDOR-EXAMPLE-3",
+    "status": "confirmed",
+    "fixed_versions": [{"product": "Example Product", "version": "3.0.0"}]
+  },
   "community_mention": {
     "url": "https://community.example.invalid/post/1",
     "title": "A community mention of a vulnerability"

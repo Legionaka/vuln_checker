@@ -118,7 +118,7 @@ class OsvIngester(BaseIngester):
                 )
             return changed_count
         except Exception:
-            self.session.rollback()
+            self.rollback_run()
             raise
         finally:
             self.close()

@@ -74,7 +74,7 @@ class EpssIngester(BaseIngester):
             self.mark_success(datetime.combine(score_date, time.min, tzinfo=UTC))
             return updated_count
         except Exception:
-            self.session.rollback()
+            self.rollback_run()
             raise
         finally:
             self.close()

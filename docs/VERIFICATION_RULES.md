@@ -42,7 +42,14 @@ A CVE with a single `cve-record` or `kev` record and nothing else has no matchin
 
 ## Allowed transitions
 
-Statuses can move forward as evidence grows (Unverified, Corroborated, Vendor-confirmed, Patched) and can move to Disputed / Rejected from any state. A Disputed / Rejected CVE returns to an earlier status only when the dispute record is withdrawn. Every move is logged.
+A status is a pure function of the current evidence. The rules are re-run whenever evidence changes, and the result is stored. Statuses are therefore not monotonic.
+
+- **Up:** a status rises when new evidence arrives (Unverified, Corroborated, Vendor-confirmed, Patched).
+- **To Disputed / Rejected:** from any state, when a dispute or rejection record appears.
+- **Down, only on explicit retraction:** a status falls to the status the remaining evidence supports when a source explicitly retracts evidence. Explicit means a withdrawal marker from the source (GHSA `withdrawn_at`, OSV `withdrawn`), a record edited so it no longer states a fix, or a withdrawn dispute record.
+- **Never down for absence:** a record missing from a fetch, an empty or partial response, a 304, a timeout, a source outage or stale data is not a retraction and never changes a status.
+
+Every move is logged with its reason, including downgrades. A downgrade is shown in the verification trail and the public changelog like any other change.
 
 ## Confidence score
 
@@ -68,6 +75,7 @@ Every status change writes a `verification_event`:
 | `old_status`, `new_status` | Before and after |
 | `rule_id` | The rule that fired |
 | `evidence` | References to the `source_record` rows used |
+| `reason` | Why the evaluation ran: `initial`, `evidence_added`, `evidence_changed`, `evidence_withdrawn`, `dispute_withdrawn`, `rule_change` |
 | `confidence` | Score after the change |
 | `created_at` | UTC timestamp |
 
@@ -75,7 +83,7 @@ The CVE page renders these events as the verification trail.
 
 ## Edge cases
 
-- **Withdrawn advisory:** remove its evidence and re-run the rules.
+- **Withdrawn advisory:** ignore its evidence, re-run the rules and store the resulting status, even if it is lower. Example: if the only advisory that listed a fixed version is withdrawn, Patched falls to Vendor-confirmed when another advisory remains, otherwise to the highest status the remaining families support. If the advisory is later restored, the status rises again.
 - **Conflicting fixed versions:** list all, keep Patched, flag the conflict on the page.
 - **Rejected after patch:** Disputed / Rejected wins (rule order 1).
 - **Source outage:** never downgrade a status because a source is offline. Re-evaluate only on new data.
