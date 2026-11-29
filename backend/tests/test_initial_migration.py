@@ -1,0 +1,222 @@
+"""PostgreSQL integration checks for the initial migration."""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+import psycopg
+import pytest
+from alembic.config import Config
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from alembic import command
+from app.core.config import get_settings
+
+
+def _alembic_config(database_url: str) -> Config:
+    backend_dir = Path(__file__).resolve().parents[1]
+    config = Config(str(backend_dir / "alembic.ini"))
+    config.set_main_option("script_location", str(backend_dir / "alembic"))
+    config.attributes["database_url"] = database_url
+    return config
+
+
+def _assert_rejected(
+    connection: psycopg.Connection[object],
+    sql: str,
+    params: tuple[object, ...],
+    error_type: type[Exception] = psycopg.IntegrityError,
+) -> None:
+    with pytest.raises(error_type):
+        with connection.transaction():
+            connection.execute(sql, params)
+
+
+def test_initial_migration_constraints_and_downgrade() -> None:
+    """Apply to an empty database, verify constraints, then remove its schema."""
+
+    settings = get_settings()
+    app_url = make_url(settings.database_url)
+    admin_url = app_url.set(database="postgres")
+    database_name = f"vulnwatch_migration_{uuid.uuid4().hex[:12]}"
+    admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+    migration_url = app_url.set(database=database_name).render_as_string(hide_password=False)
+
+    try:
+        with admin_engine.connect() as admin_connection:
+            admin_connection.execute(text(f'CREATE DATABASE "{database_name}"'))
+
+        migration_config = _alembic_config(migration_url)
+        command.upgrade(migration_config, "head")
+        psycopg_url = migration_url.replace("postgresql+psycopg://", "postgresql://", 1)
+        with psycopg.connect(psycopg_url) as connection:
+            derived = connection.execute(
+                "INSERT INTO cve (id, title, description, cvss_score) "
+                "VALUES (%s, %s, %s, %s) RETURNING severity, "
+                "search_vector @@ plainto_tsquery('english', 'Valid CVE')",
+                ("CVE-2026-12345", "Valid CVE", "A test vulnerability", 9.8),
+            ).fetchone()
+            assert derived == ("critical", True)
+            seeded_sources = connection.execute(
+                "SELECT source, family, poll_interval_seconds FROM source_health ORDER BY source"
+            ).fetchall()
+            assert seeded_sources == [("cisa_kev", "kev", 21600), ("nvd", "cve-record", 1800)]
+
+            cve_cases = [
+                ("INSERT INTO cve (id) VALUES (%s)", ("not-a-cve",)),
+                ("INSERT INTO cve (id, status) VALUES (%s, %s)", ("CVE-2026-12346", "unknown")),
+                ("INSERT INTO cve (id, confidence) VALUES (%s, %s)", ("CVE-2026-12347", 101)),
+                ("INSERT INTO cve (id, cvss_score) VALUES (%s, %s)", ("CVE-2026-12348", 10.1)),
+                ("INSERT INTO cve (id, epss_score) VALUES (%s, %s)", ("CVE-2026-12349", 1.1)),
+                (
+                    "INSERT INTO cve (id, epss_percentile) VALUES (%s, %s)",
+                    ("CVE-2026-12350", 1.1),
+                ),
+            ]
+            for sql, params in cve_cases:
+                _assert_rejected(connection, sql, params)
+
+            source_health_cases = [
+                (
+                    "INSERT INTO source_health "
+                    "(source, family, display_name, poll_interval_seconds) "
+                    "VALUES (%s, %s, %s, %s)",
+                    ("invalid-family", "unknown", "Invalid", 60),
+                ),
+                (
+                    "INSERT INTO source_health "
+                    "(source, family, display_name, state, poll_interval_seconds) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    ("invalid-state", "vendor", "Invalid", "unknown", 60),
+                ),
+                (
+                    "INSERT INTO source_health "
+                    "(source, family, display_name, poll_interval_seconds) "
+                    "VALUES (%s, %s, %s, %s)",
+                    ("invalid-interval", "vendor", "Invalid", 0),
+                ),
+                (
+                    "INSERT INTO source_health "
+                    "(source, family, display_name, poll_interval_seconds, consecutive_failures) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    ("invalid-failures", "vendor", "Invalid", 60, -1),
+                ),
+            ]
+            for sql, params in source_health_cases:
+                _assert_rejected(connection, sql, params)
+
+            record_sql = (
+                "INSERT INTO source_record "
+                "(source, family, external_id, cve_id, payload, content_hash) "
+                "VALUES (%s, %s, %s, %s, %s::jsonb, %s)"
+            )
+            record_params = (
+                "nvd",
+                "cve-record",
+                "CVE-2026-12345",
+                "CVE-2026-12345",
+                '{"id":"CVE-2026-12345"}',
+                "a" * 64,
+            )
+            connection.execute(record_sql, record_params)
+            record_cases = [
+                (record_sql, ("unknown", "cve-record", "x", "CVE-2026-12345", "{}", "b" * 64)),
+                (record_sql, ("nvd", "unknown", "x", "CVE-2026-12345", "{}", "b" * 64)),
+                (record_sql, ("nvd", "cve-record", "x", "CVE-2026-12345", "{}", "short")),
+                (record_sql, ("nvd", "cve-record", "x", "CVE-2026-12346", "{}", "b" * 64)),
+                (
+                    record_sql,
+                    (
+                        "nvd",
+                        "cve-record",
+                        "CVE-2026-12345",
+                        "CVE-2026-12345",
+                        "{}",
+                        "a" * 64,
+                    ),
+                ),
+            ]
+            for sql, params in record_cases:
+                _assert_rejected(connection, sql, params)
+            _assert_rejected(
+                connection,
+                "INSERT INTO source_record "
+                "(source, family, external_id, cve_id, payload, content_hash) "
+                "VALUES (%s, %s, %s, %s, %s::jsonb, %s)",
+                ("nvd", "cve-record", "CVE-2026-12345", "CVE-2026-12345", "{}", "c" * 64),
+            )
+
+            event_sql = (
+                "INSERT INTO verification_event "
+                "(cve_id, old_status, new_status, rule_id, confidence) "
+                "VALUES (%s, %s, %s, %s, %s) RETURNING id"
+            )
+            event_cases = [
+                (event_sql, ("CVE-2026-12345", "unknown", "patched", "r4_fixed_version", 90)),
+                (event_sql, ("CVE-2026-12345", "unverified", "unknown", "r1", 90)),
+                (event_sql, ("CVE-2026-12345", "unverified", "patched", "r4", 101)),
+                (event_sql, ("CVE-2026-12345", "unverified", "unverified", "r1", 20)),
+                (event_sql, ("CVE-2026-12346", "unverified", "patched", "r4", 90)),
+            ]
+            for sql, params in event_cases:
+                _assert_rejected(connection, sql, params)
+
+            event_id = connection.execute(
+                event_sql,
+                ("CVE-2026-12345", None, "unverified", "r1_community_only", 0),
+            ).fetchone()
+            assert event_id is not None
+            _assert_rejected(
+                connection,
+                "UPDATE verification_event SET rule_id = %s WHERE id = %s",
+                ("changed", event_id[0]),
+                psycopg.errors.RaiseException,
+            )
+            _assert_rejected(
+                connection,
+                "DELETE FROM verification_event WHERE id = %s",
+                (event_id[0],),
+                psycopg.errors.RaiseException,
+            )
+
+        command.downgrade(migration_config, "base")
+        with create_engine(migration_url).connect() as migrated_connection:
+            tables = (
+                migrated_connection.execute(
+                    text(
+                        "SELECT tablename FROM pg_tables "
+                        "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert tables == []
+            extension_count = migrated_connection.execute(
+                text("SELECT count(*) FROM pg_extension WHERE extname = 'pg_trgm'")
+            ).scalar_one()
+            helper_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM pg_proc "
+                    "WHERE proname IN ('set_updated_at', 'forbid_modification')"
+                )
+            ).scalar_one()
+            assert extension_count == 0
+            assert helper_count == 0
+    finally:
+        admin_engine.dispose()
+        cleanup_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+        try:
+            with cleanup_engine.connect() as admin_connection:
+                admin_connection.execute(
+                    text(
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                        "WHERE datname = :database_name"
+                    ),
+                    {"database_name": database_name},
+                )
+                admin_connection.execute(text(f'DROP DATABASE IF EXISTS "{database_name}"'))
+        finally:
+            cleanup_engine.dispose()

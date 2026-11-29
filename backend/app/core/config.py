@@ -1,0 +1,33 @@
+"""Environment-backed application settings."""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration loaded from environment variables."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "VulnWatch"
+    database_url: str = "postgresql+psycopg://vulnwatch:vulnwatch@localhost:5432/vulnwatch"
+    redis_url: str = "redis://localhost:6379/0"
+    nvd_api_key: str | None = None
+    kev_feed_url: str = (
+        "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    )
+    user_agent: str = "VulnWatch/0.1 (public vulnerability intelligence platform)"
+    confidence_weight_source_authority: int = Field(default=40, ge=0)
+    confidence_weight_corroboration: int = Field(default=20, ge=0)
+    confidence_weight_kev: int = Field(default=20, ge=0)
+    confidence_weight_epss: int = Field(default=10, ge=0)
+    confidence_weight_freshness: int = Field(default=10, ge=0)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the cached process settings."""
+
+    return Settings()
