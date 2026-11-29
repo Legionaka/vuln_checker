@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:3000"
     nvd_api_key: str | None = None
     github_token: str | None = None
+    osv_modified_id_url: str = "https://storage.googleapis.com/osv-vulnerabilities/modified_id.csv"
+    osv_record_base_url: str = "https://storage.googleapis.com/osv-vulnerabilities"
     kev_feed_url: str = (
         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
     )
