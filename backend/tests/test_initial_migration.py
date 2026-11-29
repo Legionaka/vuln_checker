@@ -62,7 +62,41 @@ def test_initial_migration_constraints_and_downgrade() -> None:
             seeded_sources = connection.execute(
                 "SELECT source, family, poll_interval_seconds FROM source_health ORDER BY source"
             ).fetchall()
-            assert seeded_sources == [("cisa_kev", "kev", 21600), ("nvd", "cve-record", 1800)]
+            assert seeded_sources == [
+                ("cisa_kev", "kev", 21600),
+                ("epss", "score", 86400),
+                ("ghsa", "advisory", 1800),
+                ("nvd", "cve-record", 1800),
+                ("osv", "advisory", 3600),
+            ]
+            advisory_columns = connection.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'advisory' ORDER BY ordinal_position"
+            ).fetchall()
+            assert [row[0] for row in advisory_columns] == [
+                "id",
+                "source",
+                "external_id",
+                "cve_id",
+                "aliases",
+                "summary",
+                "url",
+                "affected",
+                "fixed_versions",
+                "source_record_id",
+                "published_at",
+                "modified_at",
+                "withdrawn_at",
+                "created_at",
+                "updated_at",
+            ]
+            # EPSS is accepted as a source family while retaining score-family separation.
+            connection.execute(
+                "INSERT INTO source_record "
+                "(source, family, external_id, cve_id, payload, content_hash) "
+                "VALUES (%s, %s, %s, %s, %s::jsonb, %s)",
+                ("epss", "score", "CVE-2026-12345", "CVE-2026-12345", "{}", "d" * 64),
+            )
 
             cve_cases = [
                 ("INSERT INTO cve (id) VALUES (%s)", ("not-a-cve",)),
