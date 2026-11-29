@@ -62,6 +62,7 @@ def verify_cve(
     )
     match: RuleMatch | None = evaluate_rules(cve, records)
     confidence = calculate_confidence(cve, records, now=now)
+    cve.source_count = len({record.source for record in records})
     prior_status = cve.status
     next_status = match.status if match is not None else prior_status
     status_changed = next_status != prior_status

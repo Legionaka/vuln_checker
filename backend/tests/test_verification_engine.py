@@ -59,6 +59,7 @@ def test_engine_writes_initial_event_then_status_change_with_evidence(
     assert first.old_status == "unverified"
     assert first.new_status == "corroborated"
     assert first.rule_id == "r2_two_sources"
+    assert cve.source_count == 2
 
     initial_event = db_session.scalar(
         select(VerificationEvent).where(VerificationEvent.cve_id == cve_id)
@@ -103,6 +104,9 @@ def test_engine_records_first_no_match_as_unverified_event(
     assert result.new_status == "unverified"
     assert result.status_changed is False
     assert result.event_written is True
+    cve = db_session.get(Cve, cve_id)
+    assert cve is not None
+    assert cve.source_count == 1
     event = db_session.scalar(select(VerificationEvent).where(VerificationEvent.cve_id == cve_id))
     assert event is not None
     assert event.rule_id == "no_match"
