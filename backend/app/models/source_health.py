@@ -19,6 +19,7 @@ class SourceHealth(Base):
     state: Mapped[str] = mapped_column(Text, nullable=False, server_default="offline")
     poll_interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     grace_intervals: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="3")
+    max_data_age_seconds: Mapped[int | None] = mapped_column(Integer)
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_last_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

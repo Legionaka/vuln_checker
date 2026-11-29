@@ -8,7 +8,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, cast
 
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.session import SessionTransaction
 
 from app.core.config import get_settings
+from app.ingestion.source_state import calculate_source_state
 from app.models import Cve, SourceHealth, SourceRecord
 
 logger = logging.getLogger(__name__)
@@ -101,17 +102,16 @@ class BaseIngester:
         if health is None:
             logger.error("Source health row is missing for %s", self.source)
             return
-        failures = health.consecutive_failures + 1
-        state = "offline" if failures >= health.grace_intervals else "delayed"
-        health.state = state
-        health.last_attempt_at = datetime.now(UTC)
+        now = datetime.now(UTC)
+        health.last_attempt_at = now
         health.last_http_status = status_code
-        health.consecutive_failures = failures
+        health.consecutive_failures += 1
         health.last_error = (
             f"HTTP {status_code}"
             if status_code is not None
             else f"Network or response error ({error_type})"
         )
+        health.state = calculate_source_state(health, now)
         self.session.commit()
         logger.warning("Ingestion fetch failed for %s (%s)", self.source, health.last_error)
 
@@ -131,12 +131,7 @@ class BaseIngester:
         health.last_http_status = 200
         health.consecutive_failures = 0
         health.last_error = None
-        updated_at = health.source_last_updated_at
-        health.state = (
-            "live"
-            if updated_at is not None and now - updated_at <= timedelta(minutes=5)
-            else "delayed"
-        )
+        health.state = calculate_source_state(health, now)
         self.session.commit()
 
     def rollback_run(self) -> None:

@@ -140,7 +140,7 @@ One row per data source. Seeded by the migration and updated by ingestion.
 | `state` | text | no | `'offline'` | `CHECK` in source state values |
 | `poll_interval_seconds` | integer | no | | `CHECK (poll_interval_seconds > 0)` |
 | `grace_intervals` | smallint | no | `3` | Intervals without success before `offline` |
-| `max_data_age_seconds` | integer | yes | | Added in a later migration. When set, `live` also requires the source's own last-updated time within this many seconds (live threat feeds, 300). `NULL` for catalogue sources such as KEV and NVD. |
+| `max_data_age_seconds` | integer | yes | `NULL` | Added in migration `0004`. When set, `live` also requires the source's own last-updated time within this many seconds (live threat feeds, 300). `NULL` for catalogue sources such as KEV and NVD. |
 | `last_attempt_at` | timestamptz | yes | | |
 | `last_success_at` | timestamptz | yes | | |
 | `source_last_updated_at` | timestamptz | yes | | The source's own last-updated time, when it provides one |

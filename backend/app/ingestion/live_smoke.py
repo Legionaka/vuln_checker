@@ -58,7 +58,12 @@ def _source_health_rows() -> list[dict[str, Any]]:
                 "state": row.state,
                 "poll_interval_seconds": row.poll_interval_seconds,
                 "last_attempt_at": row.last_attempt_at.isoformat() if row.last_attempt_at else None,
-                "last_success_at": row.last_success_at.isoformat() if row.last_success_at else None,
+                "last_checked_at": row.last_success_at.isoformat() if row.last_success_at else None,
+                "data_published_at": (
+                    row.source_last_updated_at.isoformat()
+                    if row.source_last_updated_at
+                    else None
+                ),
                 "last_http_status": row.last_http_status,
                 "consecutive_failures": row.consecutive_failures,
                 "last_error": row.last_error,

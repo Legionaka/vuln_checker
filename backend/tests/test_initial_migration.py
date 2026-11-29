@@ -69,6 +69,18 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 ("nvd", "cve-record", 1800),
                 ("osv", "advisory", 3600),
             ]
+            freshness_values = connection.execute(
+                "SELECT source, max_data_age_seconds, attribution_text, licence "
+                "FROM source_health ORDER BY source"
+            ).fetchall()
+            assert all(row[1] is None for row in freshness_values)
+            kev_source_health = freshness_values[0]
+            assert kev_source_health == (
+                "cisa_kev",
+                None,
+                "Source: CISA Known Exploited Vulnerabilities Catalog",
+                "CC0 1.0 Universal",
+            )
             advisory_columns = connection.execute(
                 "SELECT column_name FROM information_schema.columns "
                 "WHERE table_name = 'advisory' ORDER BY ordinal_position"
@@ -245,6 +257,20 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 psycopg.errors.RaiseException,
             )
 
+        command.downgrade(migration_config, "0003_verification_event_reason")
+        with create_engine(migration_url).connect() as migrated_connection:
+            max_age_column_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM information_schema.columns "
+                    "WHERE table_name = 'source_health' "
+                    "AND column_name = 'max_data_age_seconds'"
+                )
+            ).scalar_one()
+            kev_licence = migrated_connection.execute(
+                text("SELECT licence FROM source_health WHERE source = 'cisa_kev'")
+            ).scalar_one()
+            assert max_age_column_count == 0
+            assert kev_licence is None
         command.downgrade(migration_config, "0002_advisories_and_scores")
         with create_engine(migration_url).connect() as migrated_connection:
             reason_column_count = migrated_connection.execute(
