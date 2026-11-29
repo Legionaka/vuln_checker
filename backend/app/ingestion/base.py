@@ -7,6 +7,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -16,13 +17,24 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import SourceHealth, SourceRecord
+from app.models import Cve, SourceHealth, SourceRecord
 
 logger = logging.getLogger(__name__)
 
 
 class SourceFetchError(RuntimeError):
     """A source could not be fetched or did not return valid JSON."""
+
+
+@dataclass(slots=True)
+class IngestionStats:
+    """Record-level counters exposed to manual ingestion smoke reports."""
+
+    records_fetched: int = 0
+    new_records: int = 0
+    changed_records: int = 0
+    unchanged_records: int = 0
+    cves_created: int = 0
 
 
 class BaseIngester:
@@ -48,6 +60,7 @@ class BaseIngester:
         self._last_request_at: float | None = None
         self._owns_client = client is None
         self.client = client or httpx.Client(timeout=httpx.Timeout(30.0))
+        self.stats = IngestionStats()
 
     def close(self) -> None:
         """Close a client created by this ingester."""
@@ -203,6 +216,41 @@ class BaseIngester:
             or current.content_hash.strip() != digest
             or current.withdrawn_at is not None
         )
+
+    def count_record(self, external_id: str, cve_id: str, payload: dict[str, Any]) -> None:
+        """Track whether an ingested record is new, changed, or unchanged."""
+
+        digest = self.content_hash(payload)
+        current = self.session.execute(
+            select(SourceRecord).where(
+                SourceRecord.source == self.source,
+                SourceRecord.external_id == external_id,
+                SourceRecord.is_current.is_(True),
+            )
+        ).scalar_one_or_none()
+        self.stats.records_fetched += 1
+        if current is not None and current.content_hash.strip() == digest:
+            if current.withdrawn_at is None:
+                self.stats.unchanged_records += 1
+                return
+            self.stats.changed_records += 1
+        else:
+            history_exists = self.session.execute(
+                select(SourceRecord.id)
+                .where(
+                    SourceRecord.source == self.source,
+                    SourceRecord.external_id == external_id,
+                )
+                .limit(1)
+            ).scalar_one_or_none()
+            if current is None and history_exists is None:
+                self.stats.new_records += 1
+            else:
+                self.stats.changed_records += 1
+
+        cve_exists = self.session.get(Cve, cve_id) is not None
+        if not cve_exists:
+            self.stats.cves_created += 1
 
     def store_source_record(
         self,

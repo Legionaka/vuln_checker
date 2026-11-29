@@ -38,17 +38,24 @@ def test_kev_ingestion_is_idempotent_and_keeps_changed_payload_history(
     payload = _load_fixture()
     client, _ = _client_for([payload])
 
-    assert KevIngester(db_session, client=client).run() == 2
+    ingester = KevIngester(db_session, client=client)
+    assert ingester.run() == 2
+    assert ingester.stats.records_fetched == 2
+    assert ingester.stats.new_records == 2
+    assert ingester.stats.cves_created == 2
     first_updated_at = db_session.get(Cve, "CVE-2025-12345").updated_at
     assert db_session.get(Cve, "CVE-2025-12345").in_kev is True
     assert db_session.get(Cve, "CVE-2025-12345").kev_date_added.isoformat() == "2025-01-02"
 
-    assert KevIngester(db_session, client=client).run() == 0
+    assert ingester.run() == 0
+    assert ingester.stats.records_fetched == 4
+    assert ingester.stats.unchanged_records == 2
     assert db_session.scalar(select(func.count()).select_from(SourceRecord)) == 2
     assert db_session.get(Cve, "CVE-2025-12345").updated_at == first_updated_at
 
     payload["vulnerabilities"][0]["notes"] = "The source record changed."
-    assert KevIngester(db_session, client=client).run() == 1
+    assert ingester.run() == 1
+    assert ingester.stats.changed_records == 1
     versions = (
         db_session.execute(select(SourceRecord).where(SourceRecord.external_id == "CVE-2025-12345"))
         .scalars()

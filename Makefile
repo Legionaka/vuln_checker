@@ -1,4 +1,4 @@
-.PHONY: up down migrate test lint seed
+.PHONY: up down migrate test lint seed ingest-live-smoke
 
 up:
 	docker compose up --build -d
@@ -18,3 +18,6 @@ lint:
 
 seed:
 	docker compose exec api python -m app.seed
+
+ingest-live-smoke:
+	docker compose exec api python -m app.ingestion.live_smoke

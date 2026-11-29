@@ -26,6 +26,7 @@ class NvdIngester(BaseIngester):
 
     def __init__(self, session: Session, **kwargs: Any) -> None:
         settings = get_settings()
+        self.modified_since: datetime | None = kwargs.pop("modified_since", None)
         interval = 0.6 if settings.nvd_api_key else 6.0
         interval = kwargs.pop("request_interval_seconds", interval)
         super().__init__(
@@ -43,7 +44,7 @@ class NvdIngester(BaseIngester):
         health = self.session.execute(
             select(SourceHealth).where(SourceHealth.source == SOURCE)
         ).scalar_one()
-        lower_bound = (
+        lower_bound = self.modified_since or (
             health.last_success_at - timedelta(minutes=2)
             if health.last_success_at is not None
             else now - timedelta(days=INITIAL_LOOKBACK_DAYS)
@@ -79,6 +80,10 @@ class NvdIngester(BaseIngester):
                         raise SourceFetchError(
                             "NVD response contains an invalid vulnerability entry."
                         )
+                    raw_cve = result.get("cve")
+                    cve_id = raw_cve.get("id") if isinstance(raw_cve, dict) else None
+                    if isinstance(cve_id, str):
+                        self.count_record(cve_id.upper(), cve_id.upper(), result)
                     changed_count += int(self._ingest_entry(result))
 
                 self.session.commit()

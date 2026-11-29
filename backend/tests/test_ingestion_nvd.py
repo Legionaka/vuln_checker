@@ -1,6 +1,7 @@
 """Recorded-fixture tests for the NVD CVE API ingestion."""
 
 import json
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -40,12 +41,19 @@ def test_nvd_ingestion_paginates_and_maps_records_from_fixture(db_session: Sessi
         client=client,
         request_interval_seconds=0,
         sleeper=lambda _delay: None,
+        modified_since=datetime(2026, 11, 28, 8, 0, tzinfo=UTC),
     )
 
     assert ingester.run() == 2
+    assert ingester.stats.records_fetched == 2
+    assert ingester.stats.new_records == 2
+    assert ingester.stats.cves_created == 2
     assert starts == [0, 1]
     assert all("lastModStartDate" in request.url.params for request in requests)
     assert all("lastModEndDate" in request.url.params for request in requests)
+    assert all(
+        request.url.params["lastModStartDate"] == "2026-11-28T08:00:00.000Z" for request in requests
+    )
     assert all(request.headers["User-Agent"] for request in requests)
 
     cve = db_session.get(Cve, "CVE-2025-12345")
@@ -62,6 +70,8 @@ def test_nvd_ingestion_paginates_and_maps_records_from_fixture(db_session: Sessi
     assert cve.nvd_vuln_status == "Analyzed"
     assert db_session.scalar(select(func.count()).select_from(SourceRecord)) == 2
     assert ingester.run() == 0
+    assert ingester.stats.records_fetched == 4
+    assert ingester.stats.unchanged_records == 2
     assert db_session.scalar(select(func.count()).select_from(SourceRecord)) == 2
     client.close()
 

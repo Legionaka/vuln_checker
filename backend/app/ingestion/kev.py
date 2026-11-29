@@ -46,6 +46,7 @@ class KevIngester(BaseIngester):
                     raise SourceFetchError("CISA KEV entry has no cveID.")
                 cve_id = cve_id.upper()
                 present_ids.add(cve_id)
+                self.count_record(cve_id, cve_id, raw_entry)
                 changed = self._ingest_entry(cve_id, raw_entry)
                 changed_count += int(changed)
 
