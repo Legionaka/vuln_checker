@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     frontend_origin: str = "http://localhost:3000"
     nvd_api_key: str | None = None
+    github_token: str | None = None
     kev_feed_url: str = (
         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
     )

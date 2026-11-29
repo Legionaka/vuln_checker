@@ -1,0 +1,33 @@
+[
+  {
+    "ghsa_id": "GHSA-abcd-1234-efgh",
+    "cve_id": "CVE-2025-12345",
+    "identifiers": [
+      {"type": "GHSA", "value": "GHSA-abcd-1234-efgh"},
+      {"type": "CVE", "value": "CVE-2025-12345"}
+    ],
+    "summary": "A sample affected package vulnerability",
+    "html_url": "https://github.com/advisories/GHSA-abcd-1234-efgh",
+    "published_at": "2025-01-02T12:00:00Z",
+    "updated_at": "2025-01-03T12:00:00Z",
+    "withdrawn_at": null,
+    "vulnerabilities": [
+      {
+        "package": {"ecosystem": "npm", "name": "sample-package"},
+        "vulnerable_version_range": ">= 1.0.0, < 1.2.3",
+        "first_patched_version": {"identifier": "1.2.3"}
+      }
+    ]
+  },
+  {
+    "ghsa_id": "GHSA-no-cve-0000-0000",
+    "cve_id": null,
+    "identifiers": [{"type": "GHSA", "value": "GHSA-no-cve-0000-0000"}],
+    "summary": "An advisory without a CVE",
+    "html_url": "https://github.com/advisories/GHSA-no-cve-0000-0000",
+    "published_at": "2025-01-02T12:00:00Z",
+    "updated_at": "2025-01-03T12:00:00Z",
+    "withdrawn_at": null,
+    "vulnerabilities": []
+  }
+]

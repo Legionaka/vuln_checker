@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from sqlalchemy import select, update
@@ -135,15 +135,15 @@ class BaseIngester:
         )
         self.session.commit()
 
-    def fetch_json(
+    def fetch_response(
         self,
         url: str,
         *,
         params: dict[str, str | int] | None = None,
         headers: dict[str, str] | None = None,
         api_key: str | None = None,
-    ) -> dict[str, Any]:
-        """GET JSON using a descriptive User-Agent and bounded exponential retry."""
+    ) -> httpx.Response:
+        """GET a response with a descriptive User-Agent and bounded retry."""
 
         request_headers = {"User-Agent": self.settings.user_agent}
         if headers:
@@ -166,7 +166,7 @@ class BaseIngester:
 
             if response.status_code in self.retryable_statuses or response.status_code >= 500:
                 if attempt + 1 < self.max_attempts:
-                    self.sleeper(min(2**attempt, 30))
+                    self.sleeper(self._retry_delay(response, attempt))
                     continue
                 self._mark_failure(response.status_code, "HTTPStatusError")
                 raise SourceFetchError(
@@ -179,17 +179,51 @@ class BaseIngester:
                     f"Source {self.source} returned HTTP {response.status_code}."
                 )
 
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                self._mark_failure(response.status_code, "InvalidJSON")
-                raise SourceFetchError(f"Source {self.source} returned invalid JSON.") from exc
-            if not isinstance(payload, dict):
-                self._mark_failure(response.status_code, "InvalidJSONShape")
-                raise SourceFetchError(f"Source {self.source} returned an unexpected JSON value.")
-            return payload
+            return response
 
         raise AssertionError("Retry loop exited without a result")
+
+    @staticmethod
+    def _retry_delay(response: httpx.Response, attempt: int) -> float:
+        """Honor source-provided retry timing, then fall back to bounded backoff."""
+
+        retry_after = cast(str | None, response.headers.get("Retry-After"))
+        if retry_after:
+            try:
+                return min(max(float(str(retry_after)), 0), 300)
+            except ValueError:
+                retry_date = parse_datetime(retry_after)
+                if retry_date is not None:
+                    return min(max((retry_date - datetime.now(UTC)).total_seconds(), 0), 300)
+        reset_at = cast(str | None, response.headers.get("X-RateLimit-Reset"))
+        if reset_at:
+            try:
+                delay = float(reset_at) - time.time()
+                return max(0.0, min(delay, 300.0))
+            except ValueError:
+                pass
+        return float(min(2**attempt, 30))
+
+    def fetch_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        headers: dict[str, str] | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        """GET a JSON object, using shared retry and source health handling."""
+
+        response = self.fetch_response(url, params=params, headers=headers, api_key=api_key)
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            self._mark_failure(response.status_code, "InvalidJSON")
+            raise SourceFetchError(f"Source {self.source} returned invalid JSON.") from exc
+        if not isinstance(payload, dict):
+            self._mark_failure(response.status_code, "InvalidJSONShape")
+            raise SourceFetchError(f"Source {self.source} returned an unexpected JSON value.")
+        return payload
 
     @staticmethod
     def content_hash(payload: dict[str, Any]) -> str:
