@@ -1,0 +1,327 @@
+"""Public CVE feed, detail, and verification event endpoints."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import re
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.api.rate_limit import enforce_rate_limit
+from app.core.db import get_db
+from app.models import Cve, SourceHealth, SourceRecord, VerificationEvent
+from app.schemas.cve import (
+    CveDetailResponse,
+    CveFeedItem,
+    CveListResponse,
+    CvssSummary,
+    RuleSummary,
+    SourceSummary,
+    VerificationEventItem,
+    VerificationEventList,
+)
+
+Status = Literal["unverified", "corroborated", "vendor_confirmed", "patched", "disputed"]
+Severity = Literal["critical", "high", "medium", "low"]
+Sort = Literal["updated", "severity", "epss", "confidence"]
+CVE_ID_PATTERN = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$", re.IGNORECASE)
+
+router = APIRouter(
+    prefix="/cves",
+    tags=["cves"],
+    dependencies=[Depends(enforce_rate_limit)],
+)
+
+RULE_EXPLANATIONS = {
+    "r5_disputed": "NVD or a vendor source marks this CVE disputed or rejected.",
+    "r4_fixed_version": "An advisory or vendor source lists a fixed version.",
+    "r3_vendor_advisory": "A vendor or security advisory source reports this CVE.",
+    "r2_two_sources": "At least two independent non-community source families report this CVE.",
+    "r1_community_only": (
+        "Only community mentions are available; no authoritative record is present."
+    ),
+    "no_match": "No verification rule matched the current evidence; the CVE remains unverified.",
+}
+
+
+class _CursorData:
+    def __init__(self, sort: str, key: str, cve_id: str) -> None:
+        self.sort = sort
+        self.key = key
+        self.cve_id = cve_id
+
+
+def _invalid_parameter(message: str = "Invalid parameter.") -> HTTPException:
+    return HTTPException(
+        status_code=400,
+        detail={"error": {"code": "invalid_parameter", "message": message}},
+    )
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _sort_expression(sort: Sort) -> Any:
+    if sort == "severity":
+        return func.coalesce(Cve.cvss_score, Decimal("-1"))
+    if sort == "epss":
+        return func.coalesce(Cve.epss_score, Decimal("-1"))
+    if sort == "confidence":
+        return Cve.confidence
+    return Cve.updated_at
+
+
+def _sort_value(cve: Cve, sort: Sort) -> str:
+    if sort == "severity":
+        return str(cve.cvss_score if cve.cvss_score is not None else Decimal("-1"))
+    if sort == "epss":
+        return str(cve.epss_score if cve.epss_score is not None else Decimal("-1"))
+    if sort == "confidence":
+        return str(cve.confidence)
+    return cve.updated_at.isoformat()
+
+
+def _encode_cursor(cve: Cve, sort: Sort) -> str:
+    data = {"sort": sort, "key": _sort_value(cve, sort), "id": cve.id}
+    encoded = base64.urlsafe_b64encode(json.dumps(data, separators=(",", ":")).encode("utf-8"))
+    return encoded.decode("ascii").rstrip("=")
+
+
+def _decode_cursor(value: str, requested_sort: Sort) -> _CursorData:
+    try:
+        padded = value + "=" * (-len(value) % 4)
+        data = json.loads(base64.b64decode(padded, altchars=b"-_", validate=True))
+        cursor = _CursorData(str(data["sort"]), str(data["key"]), str(data["id"]))
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise _invalid_parameter("Cursor is invalid.") from exc
+    if cursor.sort != requested_sort or not CVE_ID_PATTERN.fullmatch(cursor.cve_id):
+        raise _invalid_parameter("Cursor does not match the requested sort order.")
+    return cursor
+
+
+def _apply_cursor(statement: Any, cursor: _CursorData, sort: Sort) -> Any:
+    expression = _sort_expression(sort)
+    try:
+        key: Any
+        if sort == "updated":
+            key = datetime.fromisoformat(cursor.key.replace("Z", "+00:00"))
+            if key.tzinfo is None:
+                raise ValueError("Cursor timestamp must include a UTC offset.")
+        elif sort in {"severity", "epss"}:
+            key = Decimal(cursor.key)
+        else:
+            key = int(cursor.key)
+    except (ValueError, ArithmeticError) as exc:
+        raise _invalid_parameter("Cursor value is invalid.") from exc
+
+    if sort == "updated":
+        return statement.where(
+            or_(expression < key, and_(expression == key, Cve.id < cursor.cve_id))
+        )
+    return statement.where(or_(expression < key, and_(expression == key, Cve.id > cursor.cve_id)))
+
+
+def _feed_item(cve: Cve) -> CveFeedItem:
+    return CveFeedItem(
+        id=cve.id,
+        title=cve.title,
+        status=cve.status,
+        confidence=cve.confidence,
+        cvss=CvssSummary(
+            score=float(cve.cvss_score) if cve.cvss_score is not None else None,
+            severity=cve.severity,
+        ),
+        epss=float(cve.epss_score) if cve.epss_score is not None else None,
+        kev=cve.in_kev,
+        source_count=cve.source_count,
+        updated_at=cve.updated_at,
+    )
+
+
+@router.get("", response_model=CveListResponse)
+def list_cves(
+    db: Annotated[Session, Depends(get_db)],
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    statuses: Annotated[list[Status] | None, Query(alias="status")] = None,
+    severity: Annotated[Severity | None, Query()] = None,
+    kev: Annotated[bool | None, Query()] = None,
+    min_epss: Annotated[float | None, Query(ge=0, le=1)] = None,
+    product: Annotated[str | None, Query(max_length=200)] = None,
+    vendor: Annotated[str | None, Query(max_length=200)] = None,
+    updated_since: Annotated[datetime | None, Query()] = None,
+    sort: Annotated[Sort, Query()] = "updated",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+) -> CveListResponse:
+    """Return a filtered, cursor-paginated vulnerability feed."""
+
+    statement = select(Cve)
+    if q:
+        query = q.strip()
+        if query:
+            escaped = _escape_like(query)
+            statement = statement.where(
+                or_(
+                    Cve.search_vector.op("@@")(func.websearch_to_tsquery("english", query)),
+                    Cve.id.ilike(f"%{escaped}%", escape="\\"),
+                    cast(Cve.affected, String).ilike(f"%{escaped}%", escape="\\"),
+                )
+            )
+    if statuses:
+        statement = statement.where(Cve.status.in_(statuses))
+    if severity is not None:
+        statement = statement.where(Cve.severity == severity)
+    if kev is not None:
+        statement = statement.where(Cve.in_kev.is_(kev))
+    if min_epss is not None:
+        statement = statement.where(Cve.epss_score >= Decimal(str(min_epss)))
+    if product:
+        statement = statement.where(Cve.affected.contains([{"product": product}]))
+    if vendor:
+        statement = statement.where(Cve.affected.contains([{"vendor": vendor}]))
+    if updated_since is not None:
+        if updated_since.tzinfo is None or updated_since.utcoffset() is None:
+            raise _invalid_parameter("updated_since must include a UTC offset.")
+        statement = statement.where(Cve.updated_at >= updated_since)
+
+    if cursor:
+        statement = _apply_cursor(statement, _decode_cursor(cursor, sort), sort)
+
+    expression = _sort_expression(sort)
+    if sort == "updated":
+        statement = statement.order_by(Cve.updated_at.desc(), Cve.id.desc())
+    else:
+        statement = statement.order_by(expression.desc(), Cve.id.asc())
+    rows = db.execute(statement.limit(limit + 1)).scalars().all()
+    has_more = len(rows) > limit
+    items = rows[:limit]
+    next_cursor = _encode_cursor(items[-1], sort) if has_more and items else None
+    return CveListResponse(items=[_feed_item(item) for item in items], next_cursor=next_cursor)
+
+
+@router.get("/{cve_id}/events", response_model=VerificationEventList)
+def list_cve_events(
+    cve_id: str,
+    db: Annotated[Session, Depends(get_db)],
+) -> VerificationEventList:
+    """Return the newest-first verification history for a CVE."""
+
+    normalized_id = cve_id.upper()
+    if not CVE_ID_PATTERN.fullmatch(normalized_id):
+        raise _invalid_parameter("CVE ID is invalid.")
+    if db.get(Cve, normalized_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "not_found", "message": "No CVE with that ID."}},
+        )
+    events = (
+        db.execute(
+            select(VerificationEvent)
+            .where(VerificationEvent.cve_id == normalized_id)
+            .order_by(VerificationEvent.created_at.desc(), VerificationEvent.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+    items = [
+        VerificationEventItem(
+            old_status=event.old_status,
+            new_status=event.new_status,
+            rule_id=event.rule_id,
+            evidence=[
+                f"source_record:{record['source_record_id']}"
+                for record in event.evidence
+                if isinstance(record, dict) and "source_record_id" in record
+            ],
+            confidence=event.confidence,
+            created_at=event.created_at,
+        )
+        for event in events
+    ]
+    return VerificationEventList(items=items)
+
+
+def _source_link(record: SourceRecord) -> str | None:
+    payload: Any = record.payload
+    cve_data = payload.get("cve") if isinstance(payload, dict) else None
+    references = cve_data.get("references") if isinstance(cve_data, dict) else None
+    if not isinstance(references, list):
+        return None
+    for reference in references:
+        if isinstance(reference, dict) and isinstance(reference.get("url"), str):
+            url = reference.get("url")
+            if isinstance(url, str):
+                return url
+    return None
+
+
+@router.get("/{cve_id}", response_model=CveDetailResponse)
+def get_cve(
+    cve_id: str,
+    db: Annotated[Session, Depends(get_db)],
+) -> CveDetailResponse:
+    """Return CVE summary, source attribution, rule, and references."""
+
+    normalized_id = cve_id.upper()
+    if not CVE_ID_PATTERN.fullmatch(normalized_id):
+        raise _invalid_parameter("CVE ID is invalid.")
+    cve = db.get(Cve, normalized_id)
+    if cve is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "not_found", "message": "No CVE with that ID."}},
+        )
+
+    source_rows = db.execute(
+        select(SourceRecord, SourceHealth)
+        .join(SourceHealth, SourceHealth.source == SourceRecord.source)
+        .where(
+            SourceRecord.cve_id == cve.id,
+            SourceRecord.is_current.is_(True),
+            SourceRecord.withdrawn_at.is_(None),
+        )
+        .order_by(SourceHealth.display_name.asc())
+    ).all()
+    sources = [
+        SourceSummary(
+            name=health.display_name,
+            family=record.family,
+            fetched_at=record.fetched_at,
+            link=_source_link(record),
+            attribution=health.attribution_text,
+        )
+        for record, health in source_rows
+    ]
+    latest_event = db.execute(
+        select(VerificationEvent)
+        .where(VerificationEvent.cve_id == cve.id)
+        .order_by(VerificationEvent.created_at.desc(), VerificationEvent.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    rule = None
+    if latest_event is not None:
+        rule = RuleSummary(
+            rule_id=latest_event.rule_id,
+            explanation=RULE_EXPLANATIONS.get(
+                latest_event.rule_id,
+                "The status was set by the recorded deterministic verification rule.",
+            ),
+        )
+
+    return CveDetailResponse(
+        **_feed_item(cve).model_dump(),
+        summary=cve.description,
+        affected=cve.affected,
+        fixed_versions=cve.fixed_versions,
+        sources=sources,
+        rule=rule,
+        links=cve.reference_links,
+    )

@@ -22,8 +22,8 @@ class KevIngester(BaseIngester):
 
     def __init__(self, session: Session, **kwargs: Any) -> None:
         settings = get_settings()
+        self.url = kwargs.pop("url", settings.kev_feed_url)
         super().__init__(session, SOURCE, **kwargs)
-        self.url = settings.kev_feed_url
 
     def run(self) -> int:
         """Ingest all KEV entries and return the number whose source data changed."""
