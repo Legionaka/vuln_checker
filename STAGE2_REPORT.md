@@ -32,6 +32,7 @@ Live threats, watchlists, alerts, accounts, community sources, vendor feeds and 
 ## Deviations and open questions
 
 - The live-smoke make target could not be invoked by name on this Windows host because GNU Make is not installed; its Docker Compose command was run directly. No product or API behavior changed for this reason.
+- Frontend TypeScript and ESLint checks pass. The production build succeeded once, but a later repeat intermittently failed while parsing a Google Fonts response in `next/font`; this is an external font-loader issue and should be rechecked in the deployment build environment.
 - OSV records can carry different upstream licences; the implementation excludes the restricted Chainguard/Wolfi ecosystems and shows OSV attribution with the source metadata caveat documented in `docs/DATA_SOURCES.md`.
 - FIRST's terms limit EPSS use to vulnerability disclosure, incident response or preventative cybersecurity. Confirm the intended deployment purpose remains within those terms before any broader use.
-- No known implementation questions remain for the Stage 2 scope.
+- No known implementation questions remain for the Stage 2 scope beyond confirming the intermittent Google Fonts build behavior in the deployment environment.
