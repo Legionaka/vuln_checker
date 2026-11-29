@@ -13,6 +13,13 @@ function field(value: unknown): string {
   return typeof value === "string" ? value : "Not specified";
 }
 
+function displayRecord(record: Record<string, unknown>): string {
+  const vendor = field(record.vendor);
+  const product = field(record.product ?? record.package);
+  const ecosystem = typeof record.ecosystem === "string" ? ` (${record.ecosystem})` : "";
+  return `${vendor === "Not specified" ? "" : `${vendor} · `}${product}${ecosystem}`;
+}
+
 export default function CvePage({ params }: { params: Promise<{ id: string }> }) {
   const [id, setId] = useState("");
   const [cve, setCve] = useState<CveDetail | null>(null);
@@ -56,9 +63,9 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
             <h2>Affected products</h2>
             {cve.affected.length ? (
               <ul className="detail-list">{cve.affected.map((product, index) => (
-                <li key={`${field(product.vendor)}-${field(product.product)}-${index}`}>
-                  <strong>{field(product.vendor)} · {field(product.product)}</strong>
-                  <span>Versions: {Array.isArray(product.versions) ? product.versions.join(", ") || "Not specified" : "Not specified"}</span>
+                <li key={`${displayRecord(product)}-${index}`}>
+                  <strong>{displayRecord(product)}</strong>
+                  <span>Versions: {Array.isArray(product.versions) ? product.versions.join(", ") || "Not specified" : typeof product.version === "string" ? product.version : "Not specified"}</span>
                 </li>
               ))}</ul>
             ) : <p>No affected product versions are listed by NVD.</p>}
@@ -67,7 +74,20 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
             <h2>Fixed versions</h2>
             {cve.fixed_versions.length ? (
               <ul className="detail-list">{cve.fixed_versions.map((version, index) => <li key={index}>{JSON.stringify(version)}</li>)}</ul>
-            ) : <p>No fixed version is recorded by current Stage 1 sources.</p>}
+            ) : <p>No fixed version is recorded by current advisories.</p>}
+          </section>
+          <section className="detail-section">
+            <h2>Advisories</h2>
+            {cve.advisories.length ? (
+              <ul className="source-list">{cve.advisories.map((advisory) => (
+                <li key={`${advisory.family}-${advisory.external_id}`}>
+                  <div><strong>{advisory.summary || advisory.external_id}</strong><span>{advisory.source} · {advisory.external_id}</span></div>
+                  {advisory.attribution && <p>{advisory.attribution}</p>}
+                  {advisory.licence && <p>Licence: {advisory.licence}</p>}
+                  {advisory.url && <a href={advisory.url} rel="noreferrer" target="_blank">View advisory</a>}
+                </li>
+              ))}</ul>
+            ) : <p>No active normalized advisories are attached to this CVE.</p>}
           </section>
           <section className="detail-section">
             <h2>Sources</h2>

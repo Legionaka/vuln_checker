@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.redis import get_redis
 from app.main import app
-from app.models import Cve, SourceRecord, VerificationEvent
+from app.models import Advisory, Cve, SourceHealth, SourceRecord, VerificationEvent
 
 
 class FakeRedis:
@@ -166,6 +166,33 @@ def test_detail_and_events_show_attribution_and_audit_trail(
     )
     db_session.add(record)
     db_session.flush()
+    ghsa_health = db_session.get(SourceHealth, "ghsa")
+    assert ghsa_health is not None
+    ghsa_health.attribution_text = "Source: GitHub Security Advisories"
+    advisory_record = SourceRecord(
+        source="ghsa",
+        family="advisory",
+        external_id="GHSA-test-1234",
+        cve_id=cve.id,
+        payload={"id": "GHSA-test-1234"},
+        content_hash="b" * 64,
+        is_current=True,
+    )
+    db_session.add(advisory_record)
+    db_session.flush()
+    db_session.add(
+        Advisory(
+            source="ghsa",
+            external_id="GHSA-test-1234",
+            cve_id=cve.id,
+            aliases=[cve.id],
+            summary="A tested security advisory",
+            url="https://github.com/advisories/GHSA-test-1234",
+            affected=[{"ecosystem": "PyPI", "package": "example-lib"}],
+            fixed_versions=[{"package": "example-lib", "version": "2.0"}],
+            source_record_id=advisory_record.id,
+        )
+    )
     db_session.add(
         VerificationEvent(
             cve_id=cve.id,
@@ -181,6 +208,7 @@ def test_detail_and_events_show_attribution_and_audit_trail(
                 }
             ],
             confidence=55,
+            reason="evidence_added",
         )
     )
     db_session.flush()
@@ -189,21 +217,29 @@ def test_detail_and_events_show_attribution_and_audit_trail(
     assert detail.status_code == 200
     detail_body = detail.json()
     assert detail_body["summary"] == "Description for Example product flaw."
-    assert detail_body["sources"][0]["name"] == "NVD"
-    assert detail_body["sources"][0]["family"] == "cve-record"
-    assert detail_body["sources"][0]["link"].endswith("CVE-2026-32111")
+    nvd_source = next(
+        source for source in detail_body["sources"] if source["family"] == "cve-record"
+    )
+    assert nvd_source["name"] == "NVD"
+    assert nvd_source["link"].endswith("CVE-2026-32111")
     assert detail_body["rule"]["rule_id"] == "r2_two_sources"
+    assert detail_body["advisories"][0]["external_id"] == "GHSA-test-1234"
+    assert detail_body["advisories"][0]["attribution"] == "Source: GitHub Security Advisories"
     assert detail_body["links"][0]["url"] == "https://vendor.example.invalid/fix"
 
     events = api_client.get("/api/v1/cves/CVE-2026-32111/events")
     assert events.status_code == 200
     assert events.json()["items"][0]["evidence"] == [f"source_record:{record.id}"]
+    assert events.json()["items"][0]["reason"] == "evidence_added"
 
     sources = api_client.get(f"/api/v1/cves/{cve.id}/sources")
     assert sources.status_code == 200
     assert sources.json()["items"][0]["raw"] is None
     raw_sources = api_client.get(f"/api/v1/cves/{cve.id}/sources?raw=true")
-    assert raw_sources.json()["items"][0]["raw"]["cve"]["references"][0]["url"].endswith(cve.id)
+    raw_nvd = next(
+        item for item in raw_sources.json()["items"] if item["family"] == "cve-record"
+    )
+    assert raw_nvd["raw"]["cve"]["references"][0]["url"].endswith(cve.id)
 
 
 def test_search_route_returns_the_feed_shape(api_client: TestClient, db_session: Session) -> None:

@@ -47,7 +47,7 @@ Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patch
 
 ### `GET /cves/{id}`
 
-Adds `summary`, `affected` (products and versions), `fixed_versions`, `sources`, `rule` (the rule that set the status, with a one-sentence explanation) and `links`.
+Adds `summary`, `affected` (products and versions), `fixed_versions`, active normalized `advisories` (including source, advisory ID, aliases, affected and fixed versions, attribution and licence), `sources` (each includes its source `family`), `rule` (the rule that set the status, with a one-sentence explanation) and `links`.
 
 ### `GET /cves/{id}/events`
 
@@ -60,6 +60,7 @@ The verification trail, newest first.
       "old_status": "unverified",
       "new_status": "corroborated",
       "rule_id": "r2_two_sources",
+      "reason": "evidence_added",
       "evidence": ["source_record:8841", "source_record:8852"],
       "confidence": 72,
       "created_at": "2026-11-27T09:20:00Z"
@@ -67,6 +68,8 @@ The verification trail, newest first.
   ]
 }
 ```
+
+`reason` is one of `initial`, `evidence_added`, `evidence_changed`, `evidence_withdrawn`, `dispute_withdrawn`, or `rule_change`; it is `null` for events written before the reason field was added. Downgrades appear in this same newest-first trail.
 
 ### `GET /cves/{id}/sources`
 

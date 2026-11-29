@@ -16,8 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.api.rate_limit import enforce_rate_limit
 from app.core.db import get_db
-from app.models import Cve, SourceHealth, SourceRecord, VerificationEvent
+from app.models import Advisory, Cve, SourceHealth, SourceRecord, VerificationEvent
 from app.schemas.cve import (
+    AdvisorySummary,
     CveDetailResponse,
     CveFeedItem,
     CveListResponse,
@@ -187,7 +188,12 @@ def list_cves(
     if min_epss is not None:
         statement = statement.where(Cve.epss_score >= Decimal(str(min_epss)))
     if product:
-        statement = statement.where(Cve.affected.contains([{"product": product}]))
+        statement = statement.where(
+            or_(
+                Cve.affected.contains([{"product": product}]),
+                Cve.affected.contains([{"package": product}]),
+            )
+        )
     if vendor:
         statement = statement.where(Cve.affected.contains([{"vendor": vendor}]))
     if updated_since is not None:
@@ -245,6 +251,7 @@ def list_cve_events(
                 if isinstance(record, dict) and "source_record_id" in record
             ],
             confidence=event.confidence,
+            reason=event.reason,
             created_at=event.created_at,
         )
         for event in events
@@ -313,6 +320,35 @@ def get_cve(
         )
         for record, health in source_rows
     ]
+    advisory_rows = db.execute(
+        select(Advisory, SourceHealth)
+        .join(SourceHealth, SourceHealth.source == Advisory.source)
+        .join(SourceRecord, SourceRecord.id == Advisory.source_record_id)
+        .where(
+            Advisory.cve_id == cve.id,
+            Advisory.withdrawn_at.is_(None),
+            SourceRecord.is_current.is_(True),
+            SourceRecord.withdrawn_at.is_(None),
+        )
+        .order_by(Advisory.source.asc(), Advisory.external_id.asc())
+    ).all()
+    advisories = [
+        AdvisorySummary(
+            source=health.display_name,
+            family=health.family,
+            external_id=advisory.external_id,
+            aliases=advisory.aliases,
+            summary=advisory.summary,
+            url=advisory.url,
+            affected=advisory.affected,
+            fixed_versions=advisory.fixed_versions,
+            published_at=advisory.published_at,
+            modified_at=advisory.modified_at,
+            attribution=health.attribution_text,
+            licence=health.licence,
+        )
+        for advisory, health in advisory_rows
+    ]
     latest_event = db.execute(
         select(VerificationEvent)
         .where(VerificationEvent.cve_id == cve.id)
@@ -334,6 +370,7 @@ def get_cve(
         summary=cve.description,
         affected=cve.affected,
         fixed_versions=cve.fixed_versions,
+        advisories=advisories,
         sources=sources,
         rule=rule,
         links=cve.reference_links,

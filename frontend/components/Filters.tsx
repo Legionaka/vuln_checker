@@ -8,9 +8,11 @@ type Props = {
   onSeverity: (value: string) => void;
   kev: boolean;
   onKev: (value: boolean) => void;
+  minEpss: string;
+  onMinEpss: (value: string) => void;
 };
 
-export default function Filters({ selected, onToggle, severity, onSeverity, kev, onKev }: Props) {
+export default function Filters({ selected, onToggle, severity, onSeverity, kev, onKev, minEpss, onMinEpss }: Props) {
   return (
     <aside className="filter-panel" aria-label="Filter vulnerabilities">
       <fieldset>
@@ -36,6 +38,15 @@ export default function Filters({ selected, onToggle, severity, onSeverity, kev,
       <label className="kev-filter">
         <input checked={kev} onChange={(event) => onKev(event.target.checked)} type="checkbox" />
         <span>Exploited in the wild (CISA KEV)</span>
+      </label>
+      <label className="filter-field">
+        <span>Minimum EPSS</span>
+        <select value={minEpss} onChange={(event) => onMinEpss(event.target.value)}>
+          <option value="">Any score</option>
+          <option value="0.1">0.10 or higher</option>
+          <option value="0.5">0.50 or higher</option>
+          <option value="0.9">0.90 or higher</option>
+        </select>
       </label>
     </aside>
   );

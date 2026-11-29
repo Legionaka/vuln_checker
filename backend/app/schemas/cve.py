@@ -68,12 +68,30 @@ class RuleSummary(BaseModel):
     explanation: str
 
 
+class AdvisorySummary(BaseModel):
+    """Normalized advisory with attribution from its source."""
+
+    source: str
+    family: str
+    external_id: str
+    aliases: list[str]
+    summary: str | None
+    url: str | None
+    affected: list[dict[str, Any]]
+    fixed_versions: list[dict[str, Any]]
+    published_at: datetime | None
+    modified_at: datetime | None
+    attribution: str | None
+    licence: str | None
+
+
 class CveDetailResponse(CveFeedItem):
     """Full CVE page record with affected products and provenance."""
 
     summary: str | None
     affected: list[dict[str, Any]]
     fixed_versions: list[dict[str, Any]]
+    advisories: list[AdvisorySummary]
     sources: list[SourceSummary]
     rule: RuleSummary | None
     links: list[dict[str, Any]]
@@ -85,6 +103,10 @@ class VerificationEventItem(BaseModel):
     old_status: Status | None
     new_status: Status
     rule_id: str
+    reason: Literal[
+        "initial", "evidence_added", "evidence_changed", "evidence_withdrawn",
+        "dispute_withdrawn", "rule_change",
+    ] | None
     evidence: list[str]
     confidence: int
     created_at: datetime

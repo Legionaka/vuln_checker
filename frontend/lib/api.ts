@@ -15,6 +15,20 @@ export type CveDetail = CveFeedItem & {
   summary: string | null;
   affected: Array<Record<string, unknown>>;
   fixed_versions: Array<Record<string, unknown>>;
+  advisories: Array<{
+    source: string;
+    family: string;
+    external_id: string;
+    aliases: string[];
+    summary: string | null;
+    url: string | null;
+    affected: Array<Record<string, unknown>>;
+    fixed_versions: Array<Record<string, unknown>>;
+    published_at: string | null;
+    modified_at: string | null;
+    attribution: string | null;
+    licence: string | null;
+  }>;
   sources: Array<{
     name: string;
     family: string;
@@ -29,6 +43,7 @@ export type VerificationEvent = {
   old_status: CveFeedItem["status"] | null;
   new_status: CveFeedItem["status"];
   rule_id: string;
+  reason: "initial" | "evidence_added" | "evidence_changed" | "evidence_withdrawn" | "dispute_withdrawn" | "rule_change" | null;
   evidence: string[];
   confidence: number;
   created_at: string;

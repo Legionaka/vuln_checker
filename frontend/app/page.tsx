@@ -13,13 +13,14 @@ export default function FeedPage() {
   const [selectedStatuses, setSelectedStatuses] = useState<VerificationStatus[]>([]);
   const [severity, setSeverity] = useState("");
   const [kev, setKev] = useState(false);
+  const [minEpss, setMinEpss] = useState("");
   const [items, setItems] = useState<CveFeedItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const filterKey = useMemo(
-    () => JSON.stringify([query, selectedStatuses, severity, kev]),
-    [query, selectedStatuses, severity, kev],
+    () => JSON.stringify([query, selectedStatuses, severity, kev, minEpss]),
+    [query, selectedStatuses, severity, kev, minEpss],
   );
 
   const load = useCallback(async (append: boolean, pageCursor?: string) => {
@@ -30,6 +31,7 @@ export default function FeedPage() {
     selectedStatuses.forEach((status) => params.append("status", status));
     if (severity) params.set("severity", severity);
     if (kev) params.set("kev", "true");
+    if (minEpss) params.set("min_epss", minEpss);
     if (append && pageCursor) params.set("cursor", pageCursor);
     try {
       const response: CveListResponse = await getCves(params);
@@ -41,7 +43,7 @@ export default function FeedPage() {
     } finally {
       setLoading(false);
     }
-  }, [query, selectedStatuses, severity, kev]);
+  }, [query, selectedStatuses, severity, kev, minEpss]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(false); }, 180);
@@ -80,6 +82,8 @@ export default function FeedPage() {
           onSeverity={setSeverity}
           kev={kev}
           onKev={setKev}
+          minEpss={minEpss}
+          onMinEpss={setMinEpss}
         />
         <section className="feed-results" aria-label="Vulnerability feed" aria-busy={loading}>
           <div className="feed-columns" aria-hidden="true">
@@ -104,7 +108,7 @@ export default function FeedPage() {
               <button
                 className="text-button"
                 type="button"
-                onClick={() => { setQuery(""); setSelectedStatuses([]); setSeverity(""); setKev(false); }}
+                onClick={() => { setQuery(""); setSelectedStatuses([]); setSeverity(""); setKev(false); setMinEpss(""); }}
               >Clear filters</button>
             </div>
           )}
