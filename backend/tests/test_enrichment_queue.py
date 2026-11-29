@@ -19,6 +19,9 @@ class _RedisStub:
         self.released.append((key, cve_id))
         return 1
 
+    def delete(self, _key: str) -> int:
+        return 1
+
 
 def test_enqueue_is_idempotent_and_reports_capacity(
     monkeypatch: Callable[..., object],
@@ -36,7 +39,7 @@ def test_enqueue_is_idempotent_and_reports_capacity(
     assert enrichment_queue.enqueue_cve_enrichment("CVE-2026-12345") == "already_queued"
     assert enrichment_queue.enqueue_cve_enrichment("CVE-2026-12346") == "full"
     assert len(sent) == 1
-    assert sent[0][1]["queue"] == "nvd"
+    assert sent[0][1]["queue"] == "celery"
     assert sent[0][1]["priority"] == 9
 
 

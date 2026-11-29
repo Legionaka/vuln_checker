@@ -53,12 +53,14 @@ class BaseIngester:
         client: httpx.Client | None = None,
         request_interval_seconds: float = 0,
         sleeper: Callable[[float], None] = time.sleep,
+        track_source_health: bool = True,
     ) -> None:
         self.session = session
         self.source = source
         self.settings = get_settings()
         self.request_interval_seconds = request_interval_seconds
         self.sleeper = sleeper
+        self.track_source_health = track_source_health
         self._last_request_at: float | None = None
         self._run_transaction: SessionTransaction | None = None
         self._owns_client = client is None
@@ -80,6 +82,8 @@ class BaseIngester:
             self.sleeper(delay)
 
     def _mark_attempt(self) -> None:
+        if not self.track_source_health:
+            return
         if self._run_transaction is None or not self._run_transaction.is_active:
             self._run_transaction = self.session.begin_nested()
         now = datetime.now(UTC)
@@ -96,6 +100,9 @@ class BaseIngester:
 
     def _mark_failure(self, status_code: int | None, error_type: str) -> None:
         self.rollback_run()
+        if not self.track_source_health:
+            logger.warning("Enrichment fetch failed for %s (%s)", self.source, error_type)
+            return
         health = self.session.execute(
             select(SourceHealth).where(SourceHealth.source == self.source)
         ).scalar_one_or_none()
@@ -118,6 +125,8 @@ class BaseIngester:
     def mark_success(self, source_updated_at: datetime | None = None) -> None:
         """Record a successful run and calculate its visible feed state."""
 
+        if not self.track_source_health:
+            return
         now = datetime.now(UTC)
         health = self.session.execute(
             select(SourceHealth).where(SourceHealth.source == self.source)

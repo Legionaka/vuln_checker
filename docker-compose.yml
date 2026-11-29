@@ -68,6 +68,32 @@ services:
       redis:
         condition: service_healthy
 
+  ghsa-worker:
+    build:
+      context: ./backend
+    env_file: .env
+    command: celery -A app.tasks.celery_app:celery_app worker --loglevel=info --queues=ghsa --concurrency=1
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  alias-worker:
+    build:
+      context: ./backend
+    env_file: .env
+    command: celery -A app.tasks.celery_app:celery_app worker --loglevel=info --queues=aliases --concurrency=1
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   beat:
     build:
       context: ./backend

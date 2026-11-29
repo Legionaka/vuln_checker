@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Protocol
@@ -22,8 +23,14 @@ from app.ingestion.osv import SOURCE as OSV_SOURCE
 from app.ingestion.osv import OsvIngester
 from app.models import Advisory, Cve, SourceHealth, SourceRecord
 from app.tasks.celery_app import celery_app
-from app.tasks.enrichment_queue import enqueue_cve_enrichment, release_cve_enrichment
+from app.tasks.enrichment_queue import (
+    complete_enrichment_step,
+    enqueue_cve_enrichment,
+    initialize_pending_steps,
+)
 from app.verification.engine import verify_cve
+
+logger = logging.getLogger(__name__)
 
 
 class _Ingester(Protocol):
@@ -111,7 +118,12 @@ def ingest_nvd() -> dict[str, int]:
     return _run_ingestion(NVD_SOURCE, NvdIngester)
 
 
-@celery_app.task(name="vulnwatch.ingest_ghsa")  # type: ignore[untyped-decorator]
+_ghsa_rate_limit = "1/s" if get_settings().github_token else "1/m"
+
+
+@celery_app.task(
+    name="vulnwatch.ingest_ghsa", rate_limit=_ghsa_rate_limit
+)  # type: ignore[untyped-decorator]
 def ingest_ghsa() -> dict[str, int]:
     """Fetch GHSA and verify CVEs whose source records changed in this run."""
 
@@ -150,38 +162,102 @@ def ingest_epss() -> dict[str, int]:
     return {"changed": changed, "verified": len(cve_ids)}
 
 
-_enrichment_rate_limit = "1/s" if get_settings().github_token else "1/m"
-
-
 @celery_app.task(
     name="vulnwatch.enrich_cve",
     acks_late=True,
     reject_on_worker_lost=True,
-    rate_limit=_enrichment_rate_limit,
 )  # type: ignore[untyped-decorator]
 def enrich_cve(cve_id: str) -> dict[str, int | str]:
-    """Target one CVE across NVD and GHSA, then verify using stored OSV aliases."""
+    """Dispatch independent source-specific enrichment steps for one CVE."""
 
     normalized_id = cve_id.upper()
-    outcome: dict[str, int | str] = {"cve_id": normalized_id, "nvd_changed": 0, "ghsa_changed": 0}
+    initialize_pending_steps(normalized_id)
+    dispatched = 0
+    for step, task_name, queue in (
+        ("nvd", "vulnwatch.enrich_nvd_cve", "nvd"),
+        ("ghsa", "vulnwatch.enrich_ghsa_cve", "ghsa"),
+        ("osv", "vulnwatch.match_osv_alias", "aliases"),
+    ):
+        try:
+            celery_app.send_task(
+                task_name,
+                args=[normalized_id],
+                queue=queue,
+                priority=9,
+            )
+            dispatched += 1
+        except Exception as exc:
+            complete_enrichment_step(normalized_id, step)
+            logger.warning(
+                "Could not dispatch %s enrichment for %s (%s)",
+                step,
+                normalized_id,
+                type(exc).__name__,
+            )
+    return {"cve_id": normalized_id, "dispatched": dispatched}
+
+
+def _verify_after_enrichment(session: Session, cve_id: str) -> None:
+    if session.get(Cve, cve_id) is not None:
+        verify_cve(session, cve_id)
+        session.commit()
+
+
+@celery_app.task(
+    name="vulnwatch.enrich_nvd_cve",
+    acks_late=True,
+    reject_on_worker_lost=True,
+)  # type: ignore[untyped-decorator]
+def enrich_nvd_cve(cve_id: str) -> dict[str, int | str]:
+    """Fetch and verify NVD evidence without touching periodic source health."""
+
+    normalized_id = cve_id.upper()
     try:
         with SessionLocal() as session:
-            if session.get(Cve, normalized_id) is None:
-                outcome["result"] = "missing_cve"
-                return outcome
+            changed = NvdIngester(session).ingest_cve(normalized_id)
+            _verify_after_enrichment(session, normalized_id)
+        return {"cve_id": normalized_id, "changed": changed}
+    except Exception as exc:
+        logger.warning("NVD enrichment failed for %s (%s)", normalized_id, type(exc).__name__)
+        return {"cve_id": normalized_id, "error": type(exc).__name__}
+    finally:
+        complete_enrichment_step(normalized_id, "nvd")
 
-            for source, ingester in (
-                (NVD_SOURCE, NvdIngester),
-                (GHSA_SOURCE, GhsaIngester),
-            ):
-                try:
-                    changed = ingester(session).ingest_cve(normalized_id)
-                    outcome[f"{source}_changed"] = changed
-                except Exception as exc:
-                    # Keep one source's outage from blocking enrichment through the other.
-                    outcome[f"{source}_error"] = type(exc).__name__
 
-            osv_advisory_count = len(
+@celery_app.task(
+    name="vulnwatch.enrich_ghsa_cve",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    rate_limit=_ghsa_rate_limit,
+)  # type: ignore[untyped-decorator]
+def enrich_ghsa_cve(cve_id: str) -> dict[str, int | str]:
+    """Fetch and verify GHSA evidence without touching periodic source health."""
+
+    normalized_id = cve_id.upper()
+    try:
+        with SessionLocal() as session:
+            changed = GhsaIngester(session).ingest_cve(normalized_id)
+            _verify_after_enrichment(session, normalized_id)
+        return {"cve_id": normalized_id, "changed": changed}
+    except Exception as exc:
+        logger.warning("GHSA enrichment failed for %s (%s)", normalized_id, type(exc).__name__)
+        return {"cve_id": normalized_id, "error": type(exc).__name__}
+    finally:
+        complete_enrichment_step(normalized_id, "ghsa")
+
+
+@celery_app.task(
+    name="vulnwatch.match_osv_alias",
+    acks_late=True,
+    reject_on_worker_lost=True,
+)  # type: ignore[untyped-decorator]
+def match_osv_alias(cve_id: str) -> dict[str, int | str]:
+    """Match already-stored OSV aliases and verify without making a network request."""
+
+    normalized_id = cve_id.upper()
+    try:
+        with SessionLocal() as session:
+            matches = len(
                 session.execute(
                     select(Advisory.id).where(
                         Advisory.source == OSV_SOURCE,
@@ -190,10 +266,10 @@ def enrich_cve(cve_id: str) -> dict[str, int | str]:
                     )
                 ).all()
             )
-            outcome["osv_advisories_matched"] = osv_advisory_count
-            verify_cve(session, normalized_id)
-            session.commit()
-            outcome["result"] = "verified"
-            return outcome
+            _verify_after_enrichment(session, normalized_id)
+        return {"cve_id": normalized_id, "advisories_matched": matches}
+    except Exception as exc:
+        logger.warning("OSV alias match failed for %s (%s)", normalized_id, type(exc).__name__)
+        return {"cve_id": normalized_id, "error": type(exc).__name__}
     finally:
-        release_cve_enrichment(normalized_id)
+        complete_enrichment_step(normalized_id, "osv")

@@ -12,8 +12,10 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.ingestion.base import SourceFetchError
 from app.ingestion.ghsa import GhsaIngester
-from app.models import Advisory, Cve, SourceRecord, VerificationEvent
+from app.ingestion.nvd import NvdIngester
+from app.models import Advisory, Cve, SourceHealth, SourceRecord, VerificationEvent
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE = FIXTURES / "ghsa_sample.json"
@@ -69,6 +71,10 @@ def test_ghsa_ingestion_skips_unlinked_and_is_idempotent(db_session: Session) ->
     assert second.stats.unchanged_records == 1
     assert db_session.scalar(select(func.count()).select_from(Advisory)) == 1
     assert db_session.scalar(select(func.count()).select_from(SourceRecord)) == 1
+    health = db_session.get(SourceHealth, "ghsa")
+    assert health is not None
+    assert health.last_success_at is not None
+    assert health.source_last_updated_at == datetime(2025, 1, 3, 12, 0, tzinfo=UTC)
 
 
 def test_ghsa_targeted_enrichment_filters_by_cve_id(db_session: Session) -> None:
@@ -89,6 +95,11 @@ def test_ghsa_targeted_enrichment_filters_by_cve_id(db_session: Session) -> None
     assert len(requests) == 1
     assert requests[0].headers["User-Agent"]
     assert db_session.scalar(select(func.count()).select_from(Advisory)) == 1
+    health = db_session.get(SourceHealth, "ghsa")
+    assert health is not None
+    assert health.last_attempt_at is None
+    assert health.last_success_at is None
+    assert health.source_last_updated_at is None
 
 
 def test_ghsa_changed_payload_keeps_history_and_withdrawal(db_session: Session) -> None:
@@ -153,6 +164,7 @@ def test_ghsa_follows_pagination_and_uses_rate_limit_retry_header(db_session: Se
             client=client,
             modified_since=datetime(2025, 1, 1, tzinfo=UTC),
             sleeper=delays.append,
+            request_interval_seconds=0,
         ).run()
         == 1
     )
@@ -332,3 +344,55 @@ def test_ghsa_source_outage_does_not_retract_existing_evidence(db_session: Sessi
     assert db_session.get(Cve, cve_id).status == "patched"
     assert record.is_current is True and record.withdrawn_at is None
     assert db_session.scalar(select(func.count()).select_from(VerificationEvent)) == 0
+
+
+@pytest.mark.parametrize(
+    "source,secret",
+    [("nvd", "nvd-secret-marker"), ("ghsa", "ghsa-secret-marker")],
+)
+def test_failed_enrichment_never_logs_or_stores_source_keys(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    source: str,
+    secret: str,
+) -> None:
+    from app.core.config import get_settings
+
+    cve_id = "CVE-2026-33331"
+    db_session.add(Cve(id=cve_id, status="unverified", confidence=0, in_kev=False))
+    db_session.commit()
+    monkeypatch.setenv("NVD_API_KEY" if source == "nvd" else "GITHUB_TOKEN", secret)
+    get_settings.cache_clear()
+
+    def unavailable(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"message": secret})
+
+    try:
+        if source == "nvd":
+            ingester = NvdIngester(
+                db_session,
+                client=httpx.Client(transport=httpx.MockTransport(unavailable)),
+                sleeper=lambda _delay: None,
+                request_interval_seconds=0,
+            )
+            health_key = "nvd"
+            with pytest.raises(SourceFetchError):
+                ingester.ingest_cve(cve_id)
+        else:
+            ingester = GhsaIngester(
+                db_session,
+                client=httpx.Client(transport=httpx.MockTransport(unavailable)),
+                sleeper=lambda _delay: None,
+                request_interval_seconds=0,
+            )
+            health_key = "ghsa"
+            with pytest.raises(SourceFetchError):
+                ingester.ingest_cve(cve_id)
+        health = db_session.get(SourceHealth, health_key)
+        assert health is not None
+        assert health.last_error is None
+        assert secret not in caplog.text
+        assert secret not in str(health.last_error)
+    finally:
+        get_settings.cache_clear()

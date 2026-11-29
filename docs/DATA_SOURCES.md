@@ -13,6 +13,7 @@ Every source has its own access method, limits and terms. This document records 
 - One source failing never blocks another.
 - Send a descriptive User-Agent. Keep API keys in environment variables.
 - Store attribution text and licence per source and show it in the product.
+- Targeted enrichment requests do not update periodic `source_health` timestamps or fetch state.
 
 ## Vulnerability and advisory sources (MVP)
 

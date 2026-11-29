@@ -56,6 +56,9 @@ def _source_health_rows() -> list[dict[str, Any]]:
                 "source": row.source,
                 "family": row.family,
                 "state": row.state,
+                "state_label": (
+                    "Not checked yet" if row.last_attempt_at is None else row.state.capitalize()
+                ),
                 "poll_interval_seconds": row.poll_interval_seconds,
                 "last_attempt_at": row.last_attempt_at.isoformat() if row.last_attempt_at else None,
                 "last_checked_at": row.last_success_at.isoformat() if row.last_success_at else None,

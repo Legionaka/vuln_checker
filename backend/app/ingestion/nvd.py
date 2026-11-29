@@ -76,8 +76,6 @@ class NvdIngester(BaseIngester):
                 total = payload.get("totalResults")
                 if not isinstance(results, list) or not isinstance(total, int):
                     raise SourceFetchError("NVD response is missing pagination data.")
-                source_updated_at = parse_datetime(payload.get("timestamp")) or source_updated_at
-
                 for result in results:
                     if not isinstance(result, dict):
                         raise SourceFetchError(
@@ -85,7 +83,12 @@ class NvdIngester(BaseIngester):
                         )
                     raw_cve = result.get("cve")
                     cve_id = raw_cve.get("id") if isinstance(raw_cve, dict) else None
-                    if isinstance(cve_id, str):
+                    if isinstance(raw_cve, dict) and isinstance(cve_id, str):
+                        modified_at = parse_datetime(raw_cve.get("lastModified"))
+                        if modified_at is not None and (
+                            source_updated_at is None or modified_at > source_updated_at
+                        ):
+                            source_updated_at = modified_at
                         self.count_record(cve_id.upper(), cve_id.upper(), result)
                     changed_count += int(self._ingest_entry(result))
 
@@ -104,6 +107,7 @@ class NvdIngester(BaseIngester):
     def ingest_cve(self, cve_id: str) -> int:
         """Fetch one CVE through NVD's documented cveId filter."""
 
+        self.track_source_health = False
         normalized_id = cve_id.upper()
         try:
             payload = self.fetch_json(

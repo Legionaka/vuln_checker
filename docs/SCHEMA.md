@@ -153,7 +153,7 @@ One row per data source. Seeded by the migration and updated by ingestion.
 
 **Indexes on `source_health`:** `pk_source_health (source)` and `ix_source_health_state (state)`.
 
-**State rules** (computed by the ingestion layer, see docs/DATA_SOURCES.md): `live` when the last success is within 1.5 poll intervals (and, if `max_data_age_seconds` is set, the source's own timestamp is within that age), `delayed` when the last success is older but inside the grace period, `offline` after `grace_intervals` poll intervals without success.
+**State rules** (computed by the ingestion layer, see docs/DATA_SOURCES.md): `live` when the last success is within 1.5 poll intervals (and, if `max_data_age_seconds` is set, the source's own timestamp is within that age), `delayed` when the last success is older but inside the grace period, `offline` after `grace_intervals` poll intervals without success. Targeted CVE enrichment does not update periodic `last_attempt_at`, `last_success_at`, `state` or `source_last_updated_at` values.
 
 ### Seed rows (inserted by the migration)
 

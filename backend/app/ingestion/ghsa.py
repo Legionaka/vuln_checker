@@ -41,7 +41,11 @@ class GhsaIngester(BaseIngester):
         self.modified_since = modified_since
         self.initial_lookback_days = initial_lookback_days
         self.per_page = per_page
-        super().__init__(session, SOURCE, **kwargs)
+        settings = get_settings()
+        interval = kwargs.pop(
+            "request_interval_seconds", 0.72 if settings.github_token else 60.0
+        )
+        super().__init__(session, SOURCE, request_interval_seconds=interval, **kwargs)
 
     def _since(self) -> datetime:
         if self.modified_since is not None:
@@ -118,6 +122,8 @@ class GhsaIngester(BaseIngester):
         """Fetch advisories filtered to a CVE using GitHub's cve_id parameter."""
 
         normalized_id = cve_id.upper()
+        self.track_source_health = False
+        self._last_request_at = None
         settings = get_settings()
         headers = {
             "Accept": "application/vnd.github+json",
@@ -125,9 +131,6 @@ class GhsaIngester(BaseIngester):
         }
         if settings.github_token:
             headers["Authorization"] = f"Bearer {settings.github_token}"
-            self.request_interval_seconds = max(self.request_interval_seconds, 0.72)
-        else:
-            self.request_interval_seconds = max(self.request_interval_seconds, 60.0)
 
         page_url: str | None = self.url
         params: dict[str, str | int] | None = {"cve_id": normalized_id, "per_page": self.per_page}

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.ingestion.nvd import NvdIngester
-from app.models import Cve, SourceRecord
+from app.models import Cve, SourceHealth, SourceRecord
 
 FIXTURE = Path(__file__).parent / "fixtures" / "nvd_sample.json"
 
@@ -68,6 +68,9 @@ def test_nvd_ingestion_paginates_and_maps_records_from_fixture(db_session: Sessi
     assert cve.reference_links[0]["label"] == "Vendor Advisory"
     assert cve.status == "unverified"
     assert cve.nvd_vuln_status == "Analyzed"
+    health = db_session.get(SourceHealth, "nvd")
+    assert health is not None
+    assert health.source_last_updated_at == datetime(2025, 1, 4, 12, 0, tzinfo=UTC)
     assert db_session.scalar(select(func.count()).select_from(SourceRecord)) == 2
     assert ingester.run() == 0
     assert ingester.stats.records_fetched == 4
@@ -131,4 +134,9 @@ def test_nvd_targeted_enrichment_uses_cve_id_filter(db_session: Session) -> None
     assert len(requests) == 1
     assert db_session.get(Cve, expected_id) is not None
     assert db_session.scalar(select(func.count()).select_from(SourceRecord)) == 1
+    health = db_session.get(SourceHealth, "nvd")
+    assert health is not None
+    assert health.last_attempt_at is None
+    assert health.last_success_at is None
+    assert health.source_last_updated_at is None
     client.close()
