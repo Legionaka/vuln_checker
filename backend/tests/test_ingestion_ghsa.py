@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.ingestion.base import SourceFetchError
 from app.ingestion.ghsa import GhsaIngester
 from app.ingestion.nvd import NvdIngester
@@ -357,8 +358,6 @@ def test_failed_enrichment_never_logs_or_stores_source_keys(
     source: str,
     secret: str,
 ) -> None:
-    from app.core.config import get_settings
-
     cve_id = "CVE-2026-33331"
     db_session.add(Cve(id=cve_id, status="unverified", confidence=0, in_kev=False))
     db_session.commit()
@@ -396,3 +395,15 @@ def test_failed_enrichment_never_logs_or_stores_source_keys(
         assert secret not in str(health.last_error)
     finally:
         get_settings.cache_clear()
+
+
+def test_ghsa_runtime_key_changes_request_interval(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    get_settings.cache_clear()
+    without_key = GhsaIngester(db_session, sleeper=lambda _delay: None)
+    assert without_key.request_interval_seconds == 60.0
+
+    monkeypatch.setenv("GITHUB_TOKEN", "test-github-token")
+    get_settings.cache_clear()
+    with_key = GhsaIngester(db_session, sleeper=lambda _delay: None)
+    assert with_key.request_interval_seconds == 0.72

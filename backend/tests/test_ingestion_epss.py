@@ -77,3 +77,30 @@ def test_epss_rejects_invalid_probability_values() -> None:
     assert score_date is not None
     with pytest.raises(SourceFetchError):
         next(rows)
+
+
+def test_epss_follows_same_host_https_redirect(db_session: Session) -> None:
+    """Follow the daily file redirect without accepting a host change."""
+
+    compressed_fixture = gzip.compress(FIXTURE.read_bytes())
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.path.endswith("current.csv.gz"):
+            return httpx.Response(302, headers={"Location": "epss_scores-2025-01-04.csv.gz"})
+        return httpx.Response(200, content=compressed_fixture)
+
+    db_session.add(Cve(id="CVE-2025-12345"))
+    db_session.flush()
+    ingester = EpssIngester(
+        db_session,
+        url="https://epss.example.invalid/epss_scores-current.csv.gz",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleeper=lambda _delay: None,
+    )
+    assert ingester.run() == 1
+    assert seen == [
+        "https://epss.example.invalid/epss_scores-current.csv.gz",
+        "https://epss.example.invalid/epss_scores-2025-01-04.csv.gz",
+    ]

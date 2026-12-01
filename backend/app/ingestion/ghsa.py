@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import get_runtime_settings
 from app.ingestion.base import BaseIngester, SourceFetchError, parse_datetime
 from app.models import Advisory, Cve, SourceHealth, SourceRecord
 
@@ -41,7 +41,7 @@ class GhsaIngester(BaseIngester):
         self.modified_since = modified_since
         self.initial_lookback_days = initial_lookback_days
         self.per_page = per_page
-        settings = get_settings()
+        settings = get_runtime_settings()
         interval = kwargs.pop(
             "request_interval_seconds", 0.72 if settings.github_token else 60.0
         )
@@ -69,7 +69,7 @@ class GhsaIngester(BaseIngester):
             "direction": "asc",
             "modified": f">={since.isoformat(timespec='seconds').replace('+00:00', 'Z')}",
         }
-        settings = get_settings()
+        settings = get_runtime_settings()
         request_headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -124,7 +124,7 @@ class GhsaIngester(BaseIngester):
         normalized_id = cve_id.upper()
         self.track_source_health = False
         self._last_request_at = None
-        settings = get_settings()
+        settings = get_runtime_settings()
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",

@@ -40,3 +40,9 @@ def get_settings() -> Settings:
     """Return the cached process settings."""
 
     return Settings()
+
+
+def get_runtime_settings() -> Settings:
+    """Read key-bearing settings for each task execution, without exposing secrets."""
+
+    return Settings()

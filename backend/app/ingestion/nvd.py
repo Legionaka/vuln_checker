@@ -11,7 +11,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import get_runtime_settings
 from app.ingestion.base import BaseIngester, SourceFetchError, parse_datetime
 from app.models import Cve, SourceHealth
 
@@ -26,7 +26,7 @@ class NvdIngester(BaseIngester):
     """Fetch CVE records in bounded modified-date windows and page through results."""
 
     def __init__(self, session: Session, **kwargs: Any) -> None:
-        settings = get_settings()
+        settings = get_runtime_settings()
         self.modified_since: datetime | None = kwargs.pop("modified_since", None)
         interval = 0.6 if settings.nvd_api_key else 6.0
         interval = kwargs.pop("request_interval_seconds", interval)
@@ -118,7 +118,6 @@ class NvdIngester(BaseIngester):
             results = payload.get("vulnerabilities")
             if not isinstance(results, list):
                 raise SourceFetchError("NVD response is missing vulnerabilities.")
-            timestamp = parse_datetime(payload.get("timestamp"))
             changed = 0
             for result in results:
                 if not isinstance(result, dict):
@@ -129,7 +128,6 @@ class NvdIngester(BaseIngester):
                     self.count_record(normalized_id, normalized_id, result)
                     changed += int(self._ingest_entry(result))
             self.session.commit()
-            self.mark_success(timestamp)
             return changed
         except Exception:
             self.rollback_run()

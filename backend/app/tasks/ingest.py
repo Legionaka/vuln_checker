@@ -10,7 +10,7 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import get_runtime_settings
 from app.core.db import SessionLocal
 from app.ingestion.epss import EpssIngester
 from app.ingestion.ghsa import SOURCE as GHSA_SOURCE
@@ -118,7 +118,7 @@ def ingest_nvd() -> dict[str, int]:
     return _run_ingestion(NVD_SOURCE, NvdIngester)
 
 
-_ghsa_rate_limit = "1/s" if get_settings().github_token else "1/m"
+_ghsa_rate_limit = "1/s" if get_runtime_settings().github_token else "1/m"
 
 
 @celery_app.task(

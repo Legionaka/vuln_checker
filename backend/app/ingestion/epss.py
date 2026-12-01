@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any, cast
+from urllib.parse import urljoin, urlparse
 
 from sqlalchemy import case, update
 from sqlalchemy.engine import CursorResult
@@ -46,6 +47,19 @@ class EpssIngester(BaseIngester):
 
         try:
             response = self.fetch_response(self.url)
+            if response.status_code in {301, 302, 303, 307, 308}:
+                location = response.headers.get("Location")
+                target = urljoin(self.url, location or "")
+                original, redirected = urlparse(self.url), urlparse(target)
+                if (
+                    not location
+                    or original.scheme != "https"
+                    or redirected.scheme != "https"
+                    or redirected.hostname != original.hostname
+                ):
+                    self._mark_failure(response.status_code, "UnsafeRedirect")
+                    raise SourceFetchError("EPSS CSV redirected outside its configured HTTPS host.")
+                response = self.fetch_response(target)
             try:
                 raw_content = response.content
                 if raw_content.startswith(b"\x1f\x8b"):

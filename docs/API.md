@@ -165,6 +165,8 @@ Webhook payloads are signed with an HMAC header and include the CVE, the change 
 | `GET /changelog` | Public log of status changes and rule changes |
 | `GET /health` | Liveness and database check |
 
+`GET /meta/sources` returns `items` with `name`, `family`, `attribution`, `licence`, stored `state`, `last_attempt_at` (`last checked`), and `data_published_at`. `state_label` is `Not checked yet` when there has never been an attempt; the stored state is unchanged. `GET /meta/rules` returns the five ordered rules, the `no_match` behavior and the five configured confidence weights. `GET /changelog?limit=50&cursor=...` returns status changes newest first, including `reason`; `limit` is 1–100 and `next_cursor` is opaque and nullable.
+
 ## Vendor disputes (Phase 3)
 
 `POST /cves/{id}/disputes` with a reason and evidence links. The result is recorded as a `verification_event` and appears in `/changelog`.
