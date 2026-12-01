@@ -37,6 +37,7 @@ class OsvIngester(BaseIngester):
         record_base_url: str | None = None,
         modified_since: datetime | None = None,
         initial_lookback_days: int = 30,
+        max_records_per_run: int = 500,
         **kwargs: Any,
     ) -> None:
         settings = get_settings()
@@ -44,6 +45,7 @@ class OsvIngester(BaseIngester):
         self.record_base_url = (record_base_url or settings.osv_record_base_url).rstrip("/")
         self.modified_since = modified_since
         self.initial_lookback_days = initial_lookback_days
+        self.max_records_per_run = max_records_per_run
         super().__init__(session, SOURCE, **kwargs)
 
     def _since(self) -> datetime:
@@ -61,7 +63,9 @@ class OsvIngester(BaseIngester):
         changed_count = 0
         skipped_count = 0
         latest_modified: datetime | None = None
+        processed_count = 0
         index_response = self.fetch_response(self.modified_id_url)
+        logger.info("OSV periodic run starting; maximum %d records", self.max_records_per_run)
         try:
             text = index_response.content.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
@@ -77,6 +81,9 @@ class OsvIngester(BaseIngester):
                     raise SourceFetchError("OSV modified index contained an invalid timestamp.")
                 if modified_at < since:
                     break
+                if processed_count >= self.max_records_per_run:
+                    break
+                processed_count += 1
                 relative_path = row[1]
                 if "/" not in relative_path:
                     raise SourceFetchError("OSV modified index contained an invalid record path.")
@@ -109,13 +116,18 @@ class OsvIngester(BaseIngester):
                     skipped_count += 1
                     logger.info("Skipped OSV record %s because it has no CVE alias", external_id)
 
+                if processed_count % 50 == 0:
+                    logger.info("OSV progress: processed=%d changed=%d skipped=%d", processed_count, changed_count, skipped_count)
+
             self.session.commit()
-            self.mark_success(latest_modified or datetime.now(UTC))
+            self.mark_success(latest_modified)
+            logger.info("OSV run complete: processed=%d changed=%d skipped=%d", processed_count, changed_count, skipped_count)
             if skipped_count:
                 logger.info(
                     "Skipped %d OSV records without a usable CVE or excluded by terms",
                     skipped_count,
                 )
+            logger.info("OSV periodic run completed; processed %d records", processed_count)
             return changed_count
         except Exception:
             self.rollback_run()

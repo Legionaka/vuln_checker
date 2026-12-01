@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -13,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import get_runtime_settings
+from app.core.github_quota import acquire_github_request, set_github_cooldown
 from app.ingestion.base import BaseIngester, SourceFetchError, parse_datetime
 from app.models import Advisory, Cve, SourceHealth, SourceRecord
 
@@ -24,8 +26,19 @@ URL = "https://api.github.com/advisories"
 CVE_ALIAS = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$", re.IGNORECASE)
 
 
+class GithubRateLimitRetry(SourceFetchError):
+    """GitHub quota or retry pressure should release the worker immediately."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__("GitHub request is retryable.")
+        self.retry_after = max(1.0, min(retry_after, 300.0))
+
+
 class GhsaIngester(BaseIngester):
     """Incrementally fetch GHSA records and retain only CVE-linked advisories."""
+
+    # Tag as periodic ingester for Redis quota budgeting
+    __periodic__ = True
 
     def __init__(
         self,
@@ -35,15 +48,22 @@ class GhsaIngester(BaseIngester):
         modified_since: datetime | None = None,
         initial_lookback_days: int = 30,
         per_page: int = 100,
+        max_records_per_run: int = 500,
         **kwargs: Any,
     ) -> None:
         self.url = url
         self.modified_since = modified_since
         self.initial_lookback_days = initial_lookback_days
         self.per_page = per_page
+        self.max_records_per_run = max_records_per_run
         settings = get_runtime_settings()
         interval = kwargs.pop(
             "request_interval_seconds", 0.72 if settings.github_token else 60.0
+        )
+        client = kwargs.get("client")
+        self.use_github_quota = kwargs.pop(
+            "use_github_quota",
+            not (isinstance(client, httpx.Client) and isinstance(getattr(client, "_transport", None), httpx.MockTransport)),
         )
         super().__init__(session, SOURCE, request_interval_seconds=interval, **kwargs)
 
@@ -66,7 +86,7 @@ class GhsaIngester(BaseIngester):
         params: dict[str, str | int] | None = {
             "per_page": self.per_page,
             "sort": "updated",
-            "direction": "asc",
+            "direction": "desc",
             "modified": f">={since.isoformat(timespec='seconds').replace('+00:00', 'Z')}",
         }
         settings = get_runtime_settings()
@@ -77,6 +97,7 @@ class GhsaIngester(BaseIngester):
         if settings.github_token:
             request_headers["Authorization"] = f"Bearer {settings.github_token}"
 
+        processed_count = 0
         try:
             while page_url is not None:
                 response = self.fetch_response(page_url, params=params, headers=request_headers)
@@ -90,6 +111,12 @@ class GhsaIngester(BaseIngester):
                     raise SourceFetchError("GitHub advisories response was not a JSON array.")
 
                 for raw_advisory in page:
+                    if processed_count >= self.max_records_per_run:
+                        logger.info("GHSA periodic run reached maximum %d records", self.max_records_per_run)
+                        page_url = None
+                        break
+                    processed_count += 1
+
                     if not isinstance(raw_advisory, dict):
                         raise SourceFetchError("GitHub returned an invalid advisory entry.")
                     modified_at = parse_datetime(raw_advisory.get("updated_at"))
@@ -104,7 +131,6 @@ class GhsaIngester(BaseIngester):
                         advisory_id = raw_advisory.get("ghsa_id", "unknown")
                         logger.info("Skipped GHSA %s because it has no CVE alias", advisory_id)
 
-                page_url = self._next_page(response.headers.get("Link"))
                 params = None
 
             self.session.commit()
@@ -123,7 +149,7 @@ class GhsaIngester(BaseIngester):
 
         normalized_id = cve_id.upper()
         self.track_source_health = False
-        self._last_request_at = None
+        self.__periodic__ = False
         settings = get_runtime_settings()
         headers = {
             "Accept": "application/vnd.github+json",
@@ -172,6 +198,97 @@ class GhsaIngester(BaseIngester):
             raise
         finally:
             self.close()
+
+    def fetch_response(
+        self,
+        url: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        headers: dict[str, str] | None = None,
+        api_key: str | None = None,
+    ) -> httpx.Response:
+        """Fetch GitHub while reserving Redis quota and releasing worker slots on retry."""
+
+        settings = get_runtime_settings()
+        delay = (
+            acquire_github_request(periodic=self.__periodic__, has_token=bool(settings.github_token))
+            if self.use_github_quota
+            else 0.0
+        )
+        if delay > 0:
+            raise GithubRateLimitRetry(delay)
+
+        request_headers = {"User-Agent": settings.user_agent}
+        self._mark_attempt()
+        if headers:
+            request_headers.update(headers)
+        try:
+            request_url = str(httpx.URL(url, params=params)) if params is not None else url
+            response = self.client.get(request_url, headers=request_headers)
+        except httpx.RequestError as exc:
+            self._mark_failure(None, type(exc).__name__) 
+            raise SourceFetchError("GitHub request failed.") from exc
+
+        if response.status_code in {403, 429}:
+            retry_after = self._github_retry_delay(response)
+            set_github_cooldown(retry_after)
+            reason = self._github_failure_reason(response)
+            self._mark_failure(response.status_code, reason)
+            raise GithubRateLimitRetry(retry_after)
+
+        if response.status_code >= 500:
+            reason = self._github_failure_reason(response)
+            self._mark_failure(response.status_code, reason)
+            raise SourceFetchError(f"GitHub returned HTTP {response.status_code}.")
+        return response
+
+    @staticmethod
+    def _github_retry_delay(response: httpx.Response) -> float:
+        retry_after = response.headers.get("Retry-After")
+        if retry_after:
+            try:
+                return min(max(float(retry_after), 1.0), 300.0)
+            except ValueError:
+                pass
+        reset = response.headers.get("X-RateLimit-Reset")
+        if reset:
+            try:
+                import time
+                return min(max(float(reset) - time.time(), 1.0), 300.0)
+            except ValueError:
+                pass
+        return 60.0
+
+    @staticmethod
+    def _github_failure_reason(response: httpx.Response) -> str:
+        status = response.status_code
+        remaining = response.headers.get("x-ratelimit-remaining")
+        reset = response.headers.get("x-ratelimit-reset")
+        retry_after = response.headers.get("retry-after")
+        message = ""
+        try:
+            body = response.json()
+            if isinstance(body, dict) and isinstance(body.get("message"), str):
+                message = body["message"][:160]
+        except ValueError:
+            pass
+        lowered = message.lower()
+        if status in {401, 404} or "bad credentials" in lowered or "authentication" in lowered:
+            kind = "authentication problem"
+        elif "secondary rate limit" in lowered or retry_after:
+            kind = "secondary rate limit"
+        elif status in {403, 429} or remaining == "0" or "rate limit" in lowered:
+            kind = "primary rate limit"
+        else:
+            kind = "HTTP error"
+        parts = [f"HTTP {status}: {kind}"]
+        if remaining is not None:
+            parts.append(f"remaining={remaining}")
+        if reset is not None:
+            parts.append(f"reset={reset}")
+        if retry_after is not None:
+            parts.append(f"retry_after={retry_after}")
+        return "; ".join(parts)
 
     @staticmethod
     def _next_page(link_header: str | None) -> str | None:

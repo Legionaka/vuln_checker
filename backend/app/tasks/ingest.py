@@ -14,7 +14,7 @@ from app.core.config import get_runtime_settings
 from app.core.db import SessionLocal
 from app.ingestion.epss import EpssIngester
 from app.ingestion.ghsa import SOURCE as GHSA_SOURCE
-from app.ingestion.ghsa import GhsaIngester
+from app.ingestion.ghsa import GhsaIngester, GithubRateLimitRetry
 from app.ingestion.kev import SOURCE as KEV_SOURCE
 from app.ingestion.kev import KevIngester
 from app.ingestion.nvd import SOURCE as NVD_SOURCE
@@ -127,7 +127,10 @@ _ghsa_rate_limit = "1/s" if get_runtime_settings().github_token else "1/m"
 def ingest_ghsa() -> dict[str, int]:
     """Fetch GHSA and verify CVEs whose source records changed in this run."""
 
-    return _run_ingestion(GHSA_SOURCE, GhsaIngester)
+    try:
+        return _run_ingestion(GHSA_SOURCE, GhsaIngester)
+    except GithubRateLimitRetry as exc:
+        raise ingest_ghsa.retry(countdown=exc.retry_after, max_retries=12)
 
 
 @celery_app.task(name="vulnwatch.ingest_osv")  # type: ignore[untyped-decorator]
@@ -174,9 +177,9 @@ def enrich_cve(cve_id: str) -> dict[str, int | str]:
     initialize_pending_steps(normalized_id)
     dispatched = 0
     for step, task_name, queue in (
-        ("nvd", "vulnwatch.enrich_nvd_cve", "nvd"),
-        ("ghsa", "vulnwatch.enrich_ghsa_cve", "ghsa"),
-        ("osv", "vulnwatch.match_osv_alias", "aliases"),
+        ("nvd", "vulnwatch.enrich_nvd_cve", "enrichment"),
+        ("ghsa", "vulnwatch.enrich_ghsa_cve", "enrichment"),
+        ("osv", "vulnwatch.match_osv_alias", "enrichment"),
     ):
         try:
             celery_app.send_task(
@@ -239,6 +242,8 @@ def enrich_ghsa_cve(cve_id: str) -> dict[str, int | str]:
             changed = GhsaIngester(session).ingest_cve(normalized_id)
             _verify_after_enrichment(session, normalized_id)
         return {"cve_id": normalized_id, "changed": changed}
+    except GithubRateLimitRetry as exc:
+        raise enrich_ghsa_cve.retry(countdown=exc.retry_after, max_retries=12)
     except Exception as exc:
         logger.warning("GHSA enrichment failed for %s (%s)", normalized_id, type(exc).__name__)
         return {"cve_id": normalized_id, "error": type(exc).__name__}

@@ -52,9 +52,9 @@ def test_enrichment_dispatches_source_steps_to_independent_queues(monkeypatch) -
 
     assert result == {"cve_id": "CVE-2026-12345", "dispatched": 3}
     assert dispatched == [
-        ("vulnwatch.enrich_nvd_cve", "nvd"),
-        ("vulnwatch.enrich_ghsa_cve", "ghsa"),
-        ("vulnwatch.match_osv_alias", "aliases"),
+        ("vulnwatch.enrich_nvd_cve", "enrichment"),
+        ("vulnwatch.enrich_ghsa_cve", "enrichment"),
+        ("vulnwatch.match_osv_alias", "enrichment"),
     ]
     enrich_priority = celery_app.conf.task_routes["vulnwatch.enrich_nvd_cve"]["priority"]
     ingest_priority = celery_app.conf.task_routes["vulnwatch.ingest_nvd"]["priority"]

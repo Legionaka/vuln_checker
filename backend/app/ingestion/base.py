@@ -114,9 +114,13 @@ class BaseIngester:
         health.last_http_status = status_code
         health.consecutive_failures += 1
         health.last_error = (
-            f"HTTP {status_code}"
-            if status_code is not None
-            else f"Network or response error ({error_type})"
+            error_type
+            if error_type.startswith("HTTP ")
+            else (
+                f"HTTP {status_code}"
+                if status_code is not None
+                else f"Network or response error ({error_type})"
+            )
         )
         health.state = calculate_source_state(health, now)
         self.session.commit()

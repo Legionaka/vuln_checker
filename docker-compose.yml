@@ -120,6 +120,19 @@ services:
     depends_on:
       - api
 
+  enrichment-worker:
+    build:
+      context: ./backend
+    env_file: .env
+    command: celery -A app.tasks.celery_app:celery_app worker --loglevel=info --queues=enrichment --concurrency=2
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   frontend_node_modules:
