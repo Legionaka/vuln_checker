@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.redis import get_redis
 from app.ingestion.base import BaseIngester, SourceFetchError, parse_datetime
 from app.models import Advisory, Cve, SourceHealth, SourceRecord
 
@@ -51,6 +52,11 @@ class OsvIngester(BaseIngester):
     def _since(self) -> datetime:
         if self.modified_since is not None:
             return self.modified_since.astimezone(UTC)
+        cursor = get_redis().get("vulnwatch:osv:modified_cursor")
+        if cursor:
+            parsed = parse_datetime(cursor)
+            if parsed is not None:
+                return parsed - timedelta(minutes=5)
         health = self.session.get(SourceHealth, SOURCE)
         if health is not None and health.last_success_at is not None:
             return health.last_success_at - timedelta(minutes=5)
@@ -63,6 +69,7 @@ class OsvIngester(BaseIngester):
         changed_count = 0
         skipped_count = 0
         latest_modified: datetime | None = None
+        oldest_modified: datetime | None = None
         processed_count = 0
         index_response = self.fetch_response(self.modified_id_url)
         logger.info("OSV periodic run starting; maximum %d records", self.max_records_per_run)
@@ -110,6 +117,8 @@ class OsvIngester(BaseIngester):
                 record_modified = parse_datetime(record.get("modified")) or modified_at
                 if latest_modified is None or record_modified > latest_modified:
                     latest_modified = record_modified
+                if oldest_modified is None or modified_at < oldest_modified:
+                    oldest_modified = modified_at
                 if self._ingest_record(record, record_modified):
                     changed_count += 1
                 elif not self._cve_aliases(record):
@@ -120,6 +129,8 @@ class OsvIngester(BaseIngester):
                     logger.info("OSV progress: processed=%d changed=%d skipped=%d", processed_count, changed_count, skipped_count)
 
             self.session.commit()
+            if oldest_modified is not None:
+                get_redis().set("vulnwatch:osv:modified_cursor", oldest_modified.isoformat())
             self.mark_success(latest_modified)
             logger.info("OSV run complete: processed=%d changed=%d skipped=%d", processed_count, changed_count, skipped_count)
             if skipped_count:

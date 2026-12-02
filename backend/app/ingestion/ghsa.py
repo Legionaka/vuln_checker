@@ -131,6 +131,10 @@ class GhsaIngester(BaseIngester):
                         advisory_id = raw_advisory.get("ghsa_id", "unknown")
                         logger.info("Skipped GHSA %s because it has no CVE alias", advisory_id)
 
+                if page_url is not None:
+                    page_url = self._next_page(response.headers.get("Link"))
+                    if processed_count >= self.max_records_per_run:
+                        page_url = None
                 params = None
 
             self.session.commit()
@@ -365,8 +369,12 @@ class GhsaIngester(BaseIngester):
                 }
             )
             patched = vulnerability.get("first_patched_version")
-            if isinstance(patched, dict) and isinstance(patched.get("identifier"), str):
-                fixed_versions.append({"package": package_name, "version": patched["identifier"]})
+            if isinstance(patched, str) and patched.strip():
+                fixed_versions.append({"package": package_name, "version": patched.strip()})
+            elif isinstance(patched, dict):
+                identifier = patched.get("identifier")
+                if isinstance(identifier, str) and identifier.strip():
+                    fixed_versions.append({"package": package_name, "version": identifier.strip()})
 
         return {
             "source": SOURCE,
