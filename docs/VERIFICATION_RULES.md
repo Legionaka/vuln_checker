@@ -96,3 +96,9 @@ An LLM may extract product names and CVE IDs from community posts and write a sh
 ## Testing
 
 Each rule has its own unit tests: one matching case, one non-matching case, and one precedence case. Fixtures are recorded source responses. A regression suite replays known CVEs and checks the status and confidence.
+
+## Bulk re-verification
+
+`reverify-all` re-evaluates every CVE in bounded batches using the current engine and writes `verification_event` rows with reason `rule_change` for status changes. It is idempotent: an unchanged status produces no duplicate event.
+
+`verify-consistency` enforces that active advisory-linked CVEs are disputed, patched or vendor-confirmed, and that active advisories with non-empty fixed-version lists are patched or disputed. It exits non-zero on violations.
