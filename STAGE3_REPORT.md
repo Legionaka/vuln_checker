@@ -241,3 +241,9 @@ ORDER BY source;
 ```
 
 Output is the source-health table above; all five states were `live`. Every last-attempt and last-success value was populated.
+
+## Stage 3 task 3: metadata pages
+
+Added the `/sources` page with state, last-checked, last-success, data-published, attribution and licence values from `/meta/sources`. Sources without an attempt render as `Not checked yet`, while preserving the stored state. Added the `/changelog` page with cursor pagination, CVE links, rules, confidence and plain-language explanations for evidence withdrawals and other status changes. Both pages use the design tokens and responsive list layout.
+
+Validation for this task: frontend Vitest passed (6 tests across pending CVE, source status and changelog pages); TypeScript typecheck passed.
