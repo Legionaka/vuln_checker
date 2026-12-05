@@ -101,4 +101,4 @@ Each rule has its own unit tests: one matching case, one non-matching case, and 
 
 `reverify-all` re-evaluates every CVE in bounded batches using the current engine and writes `verification_event` rows with reason `rule_change` for status changes. It is idempotent: an unchanged status produces no duplicate event.
 
-`verify-consistency` enforces that active advisory-linked CVEs are disputed, patched or vendor-confirmed, and that active advisories with non-empty fixed-version lists are patched or disputed. It exits non-zero on violations.
+`verify-consistency` reports a violation count for every invariant: active advisory-linked CVEs must be disputed, patched or vendor-confirmed; active fixed-version evidence must be patched or disputed; every patched CVE must have current, non-withdrawn fixed-version advisory or vendor evidence; and every vendor-confirmed or patched CVE must have current, non-withdrawn advisory or vendor evidence. It exits non-zero on violations.

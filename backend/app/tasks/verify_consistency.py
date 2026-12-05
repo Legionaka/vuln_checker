@@ -1,25 +1,97 @@
-"""Exit non-zero when advisory/CVE verification invariants are violated."""
+"""Report and enforce current advisory/CVE verification invariants."""
 
 from sqlalchemy import text
 
 from app.core.db import SessionLocal
 
-INVARIANT_QUERY = text("""
-SELECT c.status, count(DISTINCT c.id)
-FROM cve c JOIN advisory a ON a.cve_id = c.id
-WHERE a.withdrawn_at IS NULL
-GROUP BY c.status
-""")
+CHECKS = (
+    (
+        "active advisory evidence must be vendor_confirmed, patched or disputed",
+        text(
+            """WITH active AS (
+                 SELECT DISTINCT unnest(a.aliases) AS cve_id
+                 FROM advisory a
+                 JOIN source_record sr ON sr.id=a.source_record_id
+                 WHERE a.withdrawn_at IS NULL AND sr.is_current AND sr.withdrawn_at IS NULL
+               )
+               SELECT count(*) FROM active a JOIN cve c ON c.id=a.cve_id
+               WHERE c.status NOT IN ('vendor_confirmed','patched','disputed')"""
+        ),
+    ),
+    (
+        "active fixed-version evidence must be patched or disputed",
+        text(
+            """WITH active_fixed AS (
+                 SELECT DISTINCT unnest(a.aliases) AS cve_id
+                 FROM advisory a
+                 JOIN source_record sr ON sr.id=a.source_record_id
+                 WHERE a.withdrawn_at IS NULL AND sr.is_current AND sr.withdrawn_at IS NULL
+                   AND CASE WHEN jsonb_typeof(a.fixed_versions)='array'
+                            THEN jsonb_array_length(a.fixed_versions)>0 ELSE false END
+                 UNION
+                 SELECT DISTINCT sr.cve_id
+                 FROM source_record sr
+                 WHERE sr.family='vendor' AND sr.is_current AND sr.withdrawn_at IS NULL
+                   AND CASE WHEN jsonb_typeof(sr.payload->'fixed_versions')='array'
+                            THEN jsonb_array_length(sr.payload->'fixed_versions')>0
+                            WHEN jsonb_typeof(sr.payload->'fixedVersions')='array'
+                            THEN jsonb_array_length(sr.payload->'fixedVersions')>0
+                            ELSE false END
+               )
+               SELECT count(*) FROM active_fixed f JOIN cve c ON c.id=f.cve_id
+               WHERE c.status NOT IN ('patched','disputed')"""
+        ),
+    ),
+    (
+        "every patched CVE has current non-withdrawn fixed-version advisory/vendor evidence",
+        text(
+            """WITH active_fixed AS (
+                 SELECT DISTINCT unnest(a.aliases) AS cve_id
+                 FROM advisory a
+                 JOIN source_record sr ON sr.id=a.source_record_id
+                 WHERE a.withdrawn_at IS NULL AND sr.is_current AND sr.withdrawn_at IS NULL
+                   AND CASE WHEN jsonb_typeof(a.fixed_versions)='array'
+                            THEN jsonb_array_length(a.fixed_versions)>0 ELSE false END
+                 UNION
+                 SELECT DISTINCT sr.cve_id
+                 FROM source_record sr
+                 WHERE sr.family='vendor' AND sr.is_current AND sr.withdrawn_at IS NULL
+                   AND CASE WHEN jsonb_typeof(sr.payload->'fixed_versions')='array'
+                            THEN jsonb_array_length(sr.payload->'fixed_versions')>0
+                            WHEN jsonb_typeof(sr.payload->'fixedVersions')='array'
+                            THEN jsonb_array_length(sr.payload->'fixedVersions')>0
+                            ELSE false END
+               )
+               SELECT count(*) FROM cve c
+               WHERE c.status='patched'
+                 AND NOT EXISTS (SELECT 1 FROM active_fixed f WHERE f.cve_id=c.id)"""
+        ),
+    ),
+    (
+        "vendor_confirmed/patched CVEs have current advisory/vendor evidence",
+        text(
+            """WITH active_advisory AS (
+                 SELECT DISTINCT unnest(a.aliases) AS cve_id
+                 FROM advisory a
+                 JOIN source_record sr ON sr.id=a.source_record_id
+                 WHERE a.withdrawn_at IS NULL AND sr.is_current AND sr.withdrawn_at IS NULL
+                 UNION
+                 SELECT DISTINCT sr.cve_id FROM source_record sr
+                 WHERE sr.family='vendor' AND sr.is_current AND sr.withdrawn_at IS NULL
+               )
+               SELECT count(*) FROM cve c
+               WHERE c.status IN ('vendor_confirmed','patched')
+                 AND NOT EXISTS (SELECT 1 FROM active_advisory a WHERE a.cve_id=c.id)"""
+        ),
+    ),
+)
 
-FIXED_VERSION_QUERY = text("""
-SELECT c.status, count(DISTINCT c.id)
-FROM cve c JOIN advisory a ON a.cve_id = c.id
-WHERE a.withdrawn_at IS NULL AND a.fixed_versions <> '[]'::jsonb
-GROUP BY c.status
-""")
 
+def check_consistency(
+    advisory_rows: list[tuple[str, int]], fixed_rows: list[tuple[str, int]]
+) -> dict[str, list[str]]:
+    """Retain the pure helper used by unit tests for grouped legacy checks."""
 
-def check_consistency(advisory_rows: list[tuple[str, int]], fixed_rows: list[tuple[str, int]]) -> dict[str, list[str]]:
     violations: list[str] = []
     for status, count in advisory_rows:
         if status not in {"vendor_confirmed", "patched", "disputed"}:
@@ -31,16 +103,20 @@ def check_consistency(advisory_rows: list[tuple[str, int]], fixed_rows: list[tup
 
 
 def verify_consistency() -> dict[str, list[str]]:
+    """Run every invariant and report the violating row count for each."""
+
+    violations: list[str] = []
     with SessionLocal() as session:
-        advisory_rows = [(str(status), int(count)) for status, count in session.execute(INVARIANT_QUERY).all()]
-        fixed_rows = [(str(status), int(count)) for status, count in session.execute(FIXED_VERSION_QUERY).all()]
-    return check_consistency(advisory_rows, fixed_rows)
+        for name, statement in CHECKS:
+            count = int(session.execute(statement).scalar_one())
+            print(f"{name}: {count} violation(s)")
+            if count:
+                violations.append(f"{name}: {count} violation(s)")
+    print(f"total violations: {len(violations)}")
+    return {"violations": violations}
 
 
 if __name__ == "__main__":
     result = verify_consistency()
     if result["violations"]:
-        for violation in result["violations"]:
-            print(violation)
         raise SystemExit(1)
-    print("consistency: ok")
