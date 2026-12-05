@@ -67,11 +67,11 @@ export default function FeedPage() {
         <h1>Vulnerabilities, with their proof</h1>
         <p>Find a CVE or product, then inspect the sources behind its status.</p>
         <SearchBox value={query} onChange={setQuery} />
-        <div className="category-tabs" aria-label="Feed views">
-          <button className="category-tab active" type="button" aria-current="page">All</button>
-          <button className="category-tab" type="button" onClick={() => setKev((value) => !value)}>Exploited</button>
-          <button className="category-tab" type="button" onClick={() => setSelectedStatuses(["patched"])}>Newly patched</button>
-          <button className="category-tab" type="button" onClick={() => setSelectedStatuses(["disputed"])}>Disputed</button>
+        <div className="category-tabs" role="group" aria-label="Quick feed filters">
+          <button className={`category-tab${!kev && !selectedStatuses.length ? " active" : ""}`} type="button" aria-pressed={!kev && !selectedStatuses.length} onClick={() => { setKev(false); setSelectedStatuses([]); }}>All</button>
+          <button className={`category-tab${kev ? " active" : ""}`} type="button" aria-pressed={kev} onClick={() => setKev((value) => !value)}>Exploited</button>
+          <button className={`category-tab${selectedStatuses.length === 1 && selectedStatuses[0] === "patched" ? " active" : ""}`} type="button" aria-pressed={selectedStatuses.length === 1 && selectedStatuses[0] === "patched"} onClick={() => setSelectedStatuses(["patched"])}>Newly patched</button>
+          <button className={`category-tab${selectedStatuses.length === 1 && selectedStatuses[0] === "disputed" ? " active" : ""}`} type="button" aria-pressed={selectedStatuses.length === 1 && selectedStatuses[0] === "disputed"} onClick={() => setSelectedStatuses(["disputed"])}>Disputed</button>
         </div>
       </section>
       <div className="feed-layout">
