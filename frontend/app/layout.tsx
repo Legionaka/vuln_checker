@@ -39,7 +39,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </Link>
           <nav aria-label="Main navigation">
             <Link href="/">Feed</Link>
-            <Link href="/">Search</Link>
+            <Link href="/sources">Sources</Link>
+            <Link href="/changelog">Changelog</Link>
             <a href={`${apiBaseUrl}/cves`} target="_blank" rel="noreferrer">API</a>
           </nav>
           <span className="nav-note">Public intelligence</span>

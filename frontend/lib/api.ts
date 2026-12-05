@@ -51,6 +51,26 @@ export type VerificationEvent = {
   created_at: string;
 };
 
+export type ChangelogEvent = VerificationEvent & { id: number; cve_id: string };
+
+export type SourceHealthItem = {
+  source: string;
+  name: string;
+  family: string;
+  state: "live" | "delayed" | "offline";
+  state_label: string;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  data_published_at: string | null;
+  poll_interval_seconds: number;
+  attribution: string | null;
+  licence: string | null;
+  last_error: string | null;
+  age_seconds: number | null;
+};
+
+export type ChangelogResponse = { items: ChangelogEvent[]; next_cursor: string | null };
+
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 async function request<T>(path: string): Promise<T> {
@@ -81,4 +101,14 @@ export async function getCveEvents(id: string): Promise<VerificationEvent[]> {
     `/cves/${encodeURIComponent(id)}/events`,
   );
   return response.items;
+}
+
+export function getSources(): Promise<{ items: SourceHealthItem[] }> {
+  return request<{ items: SourceHealthItem[] }>("/meta/sources");
+}
+
+export function getChangelog(cursor?: string): Promise<ChangelogResponse> {
+  const params = new URLSearchParams({ limit: "50" });
+  if (cursor) params.set("cursor", cursor);
+  return request<ChangelogResponse>(`/changelog?${params.toString()}`);
 }
