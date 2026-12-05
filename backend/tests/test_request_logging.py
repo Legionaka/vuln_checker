@@ -103,3 +103,8 @@ def test_json_formatter_redacts_configured_keys(monkeypatch: pytest.MonkeyPatch)
     payload = JsonFormatter().format(record)
     assert secret not in payload
     assert json.loads(payload)["message"] == "request failed with key [REDACTED]"
+
+
+def test_http_client_request_summaries_do_not_log_full_urls() -> None:
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+    assert logging.getLogger("httpcore").getEffectiveLevel() >= logging.WARNING

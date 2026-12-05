@@ -53,6 +53,10 @@ def configure_logging() -> None:
 
     root = logging.getLogger()
     root.setLevel(logging.INFO)
+    # HTTPX's INFO request summaries include the full URL, including queries.
+    # Keep those client details out of application logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     if not root.handlers:
         handler: logging.Handler = logging.StreamHandler()
         root.addHandler(handler)
