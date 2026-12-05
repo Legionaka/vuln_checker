@@ -1,5 +1,6 @@
 ﻿import type { Metadata } from "next";
 import Link from "next/link";
+import MobileMenu from "@/components/MobileMenu";
 import localFont from "next/font/local";
 import "./globals.css";
 
@@ -38,12 +39,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <span className="wordmark-mark" aria-hidden="true">✳</span>
             <span>VulnWatch</span>
           </Link>
-          <nav aria-label="Main navigation">
+          <nav className="desktop-nav" aria-label="Main navigation">
             <Link href="/">Feed</Link>
             <Link href="/sources">Sources</Link>
             <Link href="/changelog">Changelog</Link>
             <a href={`${apiBaseUrl}/cves`} target="_blank" rel="noreferrer">API</a>
           </nav>
+          <MobileMenu />
           <span className="nav-note">Public intelligence</span>
         </header>
         {children}
