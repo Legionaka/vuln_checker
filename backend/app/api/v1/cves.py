@@ -170,6 +170,7 @@ def _feed_item(cve: Cve, source_family_count: int = 0) -> CveFeedItem:
     return CveFeedItem(
         id=cve.id,
         title=cve.title,
+        summary=cve.description,
         status=cve.status,
         confidence=cve.confidence,
         cvss=CvssSummary(
@@ -412,7 +413,6 @@ def get_cve(
 
     return CveDetailResponse(
         **_feed_item(cve, _source_family_counts(db, [cve.id]).get(cve.id, 0)).model_dump(),
-        summary=cve.description,
         affected=cve.affected,
         fixed_versions=cve.fixed_versions,
         advisories=advisories,

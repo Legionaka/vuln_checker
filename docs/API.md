@@ -32,6 +32,7 @@ Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patch
     {
       "id": "CVE-2026-1234",
       "title": "Remote code execution in ExampleLib 2.x",
+      "summary": "A vulnerability in ExampleLib 2.x.",
       "status": "corroborated",
       "confidence": 72,
       "cvss": { "score": 9.8, "severity": "critical" },
@@ -47,10 +48,11 @@ Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patch
 ```
 
 `source_count` is the number of distinct source records; `source_family_count` is the number of independent evidence families. The feed uses the family count to identify CVEs still reported by only one family.
+`summary` is the CVE description and may be `null` while NVD details are pending.
 
 ### `GET /cves/{id}`
 
-Adds `summary`, `affected` (products and versions), `fixed_versions`, active normalized `advisories` (including source, advisory ID, aliases, affected and fixed versions, attribution and licence), `sources` (each includes its source `family`), `rule` (the rule that set the status, with a one-sentence explanation) and `links`.
+Adds `affected` (products and versions), `fixed_versions`, active normalized `advisories` (including source, advisory ID, aliases, affected and fixed versions, attribution and licence), `sources` (each includes its source `family`), `rule` (the rule that set the status, with a one-sentence explanation) and `links`. The `summary` description is present in both feed and detail responses.
 
 ### `GET /cves/{id}/events`
 

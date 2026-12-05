@@ -107,6 +107,7 @@ def test_cve_feed_filters_search_and_returns_documented_shape(
     assert body["items"][0] == {
         "id": "CVE-2026-32101",
         "title": "Remote code execution in Example Product",
+        "summary": "Description for Remote code execution in Example Product.",
         "status": "corroborated",
         "confidence": 55,
         "cvss": {"score": 9.8, "severity": "critical"},

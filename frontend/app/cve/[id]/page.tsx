@@ -46,7 +46,7 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
       <Link className="back-link" href="/">← Vulnerability feed</Link>
       <header className="cve-heading">
         <div className="cve-idline"><span className="identifier">{cve.id}</span>{cve.kev && <KevChip />}</div>
-        <h1>{cve.title ?? cve.id}</h1>
+        <h1>{cve.title ?? `${cve.id} (details pending)`}</h1>
         <div className="cve-statusline">
           <VerificationBadge status={cve.status} />
           <span>Confidence {cve.confidence}</span>
@@ -57,7 +57,7 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
         <div className="cve-content">
           <section className="detail-section">
             <h2>Summary</h2>
-            <p className="cve-summary">{cve.summary ?? "No description is available from the current sources."}</p>
+            <p className="cve-summary">{cve.summary ?? "Details are still being fetched from NVD."}</p>
           </section>
           <section className="detail-section">
             <h2>Affected products</h2>

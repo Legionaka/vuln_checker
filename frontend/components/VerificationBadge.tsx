@@ -1,3 +1,4 @@
+import React from "react";
 import { statusLabels, statusShapes, type VerificationStatus } from "@/lib/tokens";
 
 export default function VerificationBadge({ status }: { status: VerificationStatus }) {

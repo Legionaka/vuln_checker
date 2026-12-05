@@ -1,3 +1,4 @@
+import React from "react";
 import type { CSSProperties } from "react";
 import type { CvssSummary } from "@/lib/api";
 
@@ -7,7 +8,7 @@ export default function SeverityScore({ cvss }: { cvss: CvssSummary }) {
   return (
     <span className="severity-score">
       <span className="severity-label">
-        {score === null ? "—" : score.toFixed(1)}
+        {score === null ? "No score yet" : score.toFixed(1)}
         {severity && <span>{severity[0].toUpperCase() + severity.slice(1)}</span>}
       </span>
       <span className="severity-track" aria-hidden="true">

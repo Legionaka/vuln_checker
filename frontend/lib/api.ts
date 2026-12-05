@@ -2,6 +2,7 @@ export type CvssSummary = { score: number | null; severity: string | null };
 export type CveFeedItem = {
   id: string;
   title: string | null;
+  summary: string | null;
   status: import("./tokens").VerificationStatus;
   confidence: number;
   cvss: CvssSummary;

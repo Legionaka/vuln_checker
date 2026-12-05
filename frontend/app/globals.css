@@ -147,6 +147,7 @@ h1, h2, h3, p { margin-top: 0; }
 .feed-vulnerability { display: grid; gap: 2px; min-width: 0; }
 .feed-id, .identifier { font: var(--type-identifier); }
 .feed-title { overflow: hidden; color: var(--color-ink); font: var(--type-title-sm); text-overflow: ellipsis; white-space: nowrap; }
+.feed-summary { overflow: hidden; color: var(--color-body); font: var(--type-body-sm); text-overflow: ellipsis; }
 .feed-meta { overflow: hidden; color: var(--color-muted); font: var(--type-body-sm); text-overflow: ellipsis; white-space: nowrap; }
 .feed-verification { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
 .verification-badge { display: inline-flex; width: max-content; align-items: center; gap: var(--space-xs); min-height: 28px; padding: 4px 10px; border: 1px solid transparent; border-radius: var(--radius-pill); color: var(--color-ink); font: var(--type-caption); white-space: nowrap; }

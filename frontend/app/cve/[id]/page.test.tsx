@@ -1,0 +1,48 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import React from "react";
+import CvePage from "./page";
+import { getCve, getCveEvents } from "@/lib/api";
+
+vi.mock("@/lib/api", () => ({ getCve: vi.fn(), getCveEvents: vi.fn() }));
+
+describe("CVE detail pending-data fallbacks", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("shows a pending title, NVD description and no-score label", async () => {
+    vi.mocked(getCve).mockResolvedValue({
+      id: "CVE-2026-90001",
+      title: null,
+      summary: null,
+      status: "unverified",
+      confidence: 0,
+      cvss: { score: null, severity: null },
+      epss: null,
+      kev: false,
+      source_count: 1,
+      source_family_count: 1,
+      updated_at: "2026-12-05T00:00:00Z",
+      affected: [],
+      fixed_versions: [],
+      advisories: [],
+      sources: [],
+      rule: null,
+      links: [],
+    });
+    vi.mocked(getCveEvents).mockResolvedValue([]);
+
+    render(<CvePage params={Promise.resolve({ id: "CVE-2026-90001" })} />);
+
+    expect(
+      await screen.findByRole("heading", { name: "CVE-2026-90001 (details pending)" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("Details are still being fetched from NVD.")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("No score yet")).toBeInTheDocument();
+  });
+});

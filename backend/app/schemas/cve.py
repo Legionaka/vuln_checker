@@ -23,6 +23,7 @@ class CveFeedItem(BaseModel):
 
     id: str
     title: str | None
+    summary: str | None
     status: Status
     confidence: int
     cvss: CvssSummary
