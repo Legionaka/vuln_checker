@@ -45,4 +45,34 @@ describe("CVE detail pending-data fallbacks", () => {
     );
     expect(screen.getByText("No score yet")).toBeInTheDocument();
   });
+
+  it("allows retrying a failed CVE detail request", async () => {
+    vi.mocked(getCve)
+      .mockRejectedValueOnce(new Error("CVE API unavailable"))
+      .mockResolvedValueOnce({
+        id: "CVE-2026-90002",
+        title: null,
+        summary: null,
+        status: "unverified",
+        confidence: 0,
+        cvss: { score: null, severity: null },
+        epss: null,
+        kev: false,
+        source_count: 0,
+        source_family_count: 0,
+        updated_at: "2026-12-05T00:00:00Z",
+        affected: [],
+        fixed_versions: [],
+        advisories: [],
+        sources: [],
+        rule: null,
+        links: [],
+      });
+    vi.mocked(getCveEvents).mockResolvedValue([]);
+
+    render(<CvePage params={Promise.resolve({ id: "CVE-2026-90002" })} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("CVE API unavailable");
+    screen.getByRole("button", { name: "Try again" }).click();
+    expect(await screen.findByRole("heading", { name: "CVE-2026-90002 (details pending)" })).toBeInTheDocument();
+  });
 });

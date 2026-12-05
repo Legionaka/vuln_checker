@@ -19,6 +19,7 @@ export default function SourcesPage() {
   const [sources, setSources] = useState<SourceHealthItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -29,7 +30,7 @@ export default function SourcesPage() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [retry]);
 
   return (
     <main className="page-shell directory-page">
@@ -40,6 +41,7 @@ export default function SourcesPage() {
       {error ? (
         <div className="feed-message" role="alert">
           <h2>Couldn&apos;t load source status</h2><p>{error} Try again in a few minutes.</p>
+          <button className="button-primary" type="button" onClick={() => { setError(null); setLoading(true); setRetry((value) => value + 1); }}>Try again</button>
         </div>
       ) : loading ? (
         <p className="directory-message" role="status">Loading source status.</p>

@@ -32,6 +32,7 @@ export default function ChangelogPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -44,7 +45,7 @@ export default function ChangelogPage() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [retry]);
 
   async function loadMore() {
     if (!nextCursor || loadingMore) return;
@@ -67,7 +68,11 @@ export default function ChangelogPage() {
         <h1>Verification changelog</h1>
         <p>Every status change is recorded with its rule, evidence snapshot and reason.</p>
       </header>
-      {error && <p className="directory-error" role="alert">{error}</p>}
+      {error && <div className="directory-error" role="alert">
+        <p>{error}</p>
+        {!events.length && <button className="button-secondary" type="button" onClick={() => { setError(null); setLoading(true); setRetry((value) => value + 1); }}>Try again</button>}
+        {events.length > 0 && nextCursor && <button className="text-button" type="button" onClick={() => void loadMore()}>Try loading more again</button>}
+      </div>}
       {loading ? (
         <p className="directory-message" role="status">Loading status changes.</p>
       ) : events.length ? (
@@ -92,7 +97,7 @@ export default function ChangelogPage() {
             {loadingMore ? "Loading changes" : "Load older changes"}
           </button>}
         </>
-      ) : (
+      ) : error ? null : (
         <div className="feed-message empty-state"><h2>No status changes have been recorded.</h2><p>New verification events will appear here.</p></div>
       )}
     </main>

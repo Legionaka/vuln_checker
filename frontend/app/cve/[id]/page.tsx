@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -25,6 +25,8 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
   const [cve, setCve] = useState<CveDetail | null>(null);
   const [events, setEvents] = useState<VerificationEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => { void params.then(({ id: routeId }) => setId(routeId)); }, [params]);
   useEffect(() => {
@@ -34,12 +36,13 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
       .then(([detail, history]) => { if (active) { setCve(detail); setEvents(history); } })
       .catch((loadError: unknown) => {
         if (active) setError(loadError instanceof Error ? loadError.message : "Couldn't load this CVE.");
-      });
+      })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [id]);
+  }, [id, retry]);
 
-  if (error) return <main className="page-shell detail-error"><h1>Couldn&apos;t load this CVE</h1><p>{error}</p><Link href="/">Return to the vulnerability feed</Link></main>;
-  if (!cve) return <main className="page-shell detail-error"><p>Loading CVE evidence…</p></main>;
+  if (error) return <main className="page-shell detail-error" role="alert"><h1>Couldn&apos;t load this CVE</h1><p>{error}</p><button className="button-secondary" type="button" onClick={() => { setError(null); setLoading(true); setRetry((value) => value + 1); }}>Try again</button><p><Link href="/">Return to the vulnerability feed</Link></p></main>;
+  if (!cve || loading) return <main className="page-shell detail-error" role="status" aria-live="polite"><p>Loading CVE evidence.</p></main>;
 
   return (
     <main className="page-shell cve-page">

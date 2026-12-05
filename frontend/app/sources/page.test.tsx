@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import SourcesPage from "./page";
+import { getSources } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   getSources: vi.fn().mockResolvedValue({
@@ -31,5 +32,13 @@ describe("Sources page", () => {
     render(<SourcesPage />);
     expect(await screen.findByText("— Not checked yet")).toBeInTheDocument();
     expect(screen.getByText("Last checked").nextElementSibling).toHaveTextContent("Not available");
+  });
+
+  it("offers a retry when loading source status fails", async () => {
+    vi.mocked(getSources).mockRejectedValueOnce(new Error("Source API unavailable"));
+    render(<SourcesPage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Source API unavailable");
+    await screen.findByRole("button", { name: "Try again" }).then((button) => button.click());
+    expect(await screen.findByRole("heading", { name: "Sources and their status" })).toBeInTheDocument();
   });
 });

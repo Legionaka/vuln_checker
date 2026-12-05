@@ -89,18 +89,22 @@ export default function FeedPage() {
           <div className="feed-columns" aria-hidden="true">
             <span>Vulnerability</span><span>Verification</span><span>Severity</span><span>EPSS</span>
           </div>
-          {error ? (
+          {error && !items.length ? (
             <div className="feed-message" role="alert">
               <h2>Couldn&apos;t load advisories</h2><p>{error} Try again in a few minutes.</p>
               <button className="button-primary" type="button" onClick={() => void load(false)}>Try again</button>
             </div>
           ) : items.length ? (
             <>
+              {error && <div className="directory-error" role="alert">
+                <p>{error}</p>
+                {nextCursor && <button className="text-button" type="button" onClick={() => void load(true, nextCursor)}>Try loading more again</button>}
+              </div>}
               <div className="feed-list">{items.map((item) => <FeedRow key={item.id} item={item} />)}</div>
               {nextCursor && <button className="button-secondary load-more" onClick={loadMore} type="button">Load more vulnerabilities</button>}
             </>
           ) : loading ? (
-            <div className="feed-message"><h2>Loading vulnerabilities</h2><p>Checking the latest source records.</p></div>
+            <div className="feed-message" role="status" aria-live="polite"><h2>Loading vulnerabilities</h2><p>Checking the latest source records.</p></div>
           ) : (
             <div className="feed-message empty-state">
               <h2>No results{query.trim() ? ` for “${query.trim()}”` : " yet"}.</h2>
