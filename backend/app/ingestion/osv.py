@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.redis import get_redis
 from app.ingestion.base import BaseIngester, SourceFetchError, parse_datetime
-from app.models import Advisory, Cve, SourceHealth, SourceRecord
+from app.models import Advisory, SourceHealth, SourceRecord
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,8 @@ class OsvIngester(BaseIngester):
             return self.modified_since.astimezone(UTC)
         cursor = get_redis().get("vulnwatch:osv:modified_cursor")
         if cursor:
-            parsed = parse_datetime(cursor)
+            cursor_text = cursor.decode("utf-8") if isinstance(cursor, bytes) else cursor
+            parsed = parse_datetime(cursor_text)
             if parsed is not None:
                 return parsed - timedelta(minutes=5)
         health = self.session.get(SourceHealth, SOURCE)
@@ -88,21 +89,30 @@ class OsvIngester(BaseIngester):
                     raise SourceFetchError("OSV modified index contained an invalid timestamp.")
                 if modified_at < since:
                     break
-                if processed_count >= self.max_records_per_run:
-                    break
-                processed_count += 1
+                # Advance the bounded cursor for every index row, including
+                # records excluded before their JSON payload is fetched.
+                if oldest_modified is None or modified_at < oldest_modified:
+                    oldest_modified = modified_at
                 relative_path = row[1]
                 if "/" not in relative_path:
                     raise SourceFetchError("OSV modified index contained an invalid record path.")
                 ecosystem, external_id = relative_path.split("/", 1)
                 if ecosystem.casefold() in RESTRICTED_ECOSYSTEMS:
                     skipped_count += 1
+                    self.stats.skip("excluded_ecosystem")
                     logger.info(
                         "Skipped OSV record %s from restricted ecosystem %s",
                         external_id,
                         ecosystem,
                     )
                     continue
+
+                # The per-run bound applies to HTTP record fetches. Excluded
+                # ecosystems are cheap index rows and must not starve usable
+                # records when they occupy the newest part of the index.
+                if processed_count >= self.max_records_per_run:
+                    break
+                processed_count += 1
 
                 path = f"{quote(ecosystem, safe='')}/{quote(external_id, safe='')}.json"
                 response = self.fetch_response(f"{self.record_base_url}/{path}")
@@ -117,22 +127,37 @@ class OsvIngester(BaseIngester):
                 record_modified = parse_datetime(record.get("modified")) or modified_at
                 if latest_modified is None or record_modified > latest_modified:
                     latest_modified = record_modified
-                if oldest_modified is None or modified_at < oldest_modified:
-                    oldest_modified = modified_at
+                normalized = self._normalize(record)
+                if normalized is None:
+                    self.stats.records_fetched += 1
+                    skipped_count += 1
+                    self.stats.skip("no_cve_alias")
+                else:
+                    self.stats.kept_records += 1
+                    if normalized["withdrawn_at"] is not None:
+                        self.stats.withdrawn_records += 1
                 if self._ingest_record(record, record_modified):
                     changed_count += 1
-                elif not self._cve_aliases(record):
-                    skipped_count += 1
                     logger.info("Skipped OSV record %s because it has no CVE alias", external_id)
 
                 if processed_count % 50 == 0:
-                    logger.info("OSV progress: processed=%d changed=%d skipped=%d", processed_count, changed_count, skipped_count)
+                    logger.info(
+                        "OSV progress: processed=%d changed=%d skipped=%d",
+                        processed_count,
+                        changed_count,
+                        skipped_count,
+                    )
 
             self.session.commit()
             if oldest_modified is not None:
                 get_redis().set("vulnwatch:osv:modified_cursor", oldest_modified.isoformat())
             self.mark_success(latest_modified)
-            logger.info("OSV run complete: processed=%d changed=%d skipped=%d", processed_count, changed_count, skipped_count)
+            logger.info(
+                "OSV run complete: processed=%d changed=%d skipped=%d",
+                processed_count,
+                changed_count,
+                skipped_count,
+            )
             if skipped_count:
                 logger.info(
                     "Skipped %d OSV records without a usable CVE or excluded by terms",
@@ -244,9 +269,7 @@ class OsvIngester(BaseIngester):
         if not self.source_record_changed(external_id, record):
             return False
 
-        self.session.execute(
-            insert(Cve).values(id=cve_id).on_conflict_do_nothing(index_elements=[Cve.id])
-        )
+        self.ensure_cve_aliases(normalized["aliases"], cve_id)
         self.store_source_record(
             family=FAMILY,
             external_id=external_id,

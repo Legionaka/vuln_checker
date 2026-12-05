@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import httpx
 import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_runtime_settings
 from app.core.github_quota import acquire_github_request, set_github_cooldown
 from app.ingestion.base import BaseIngester, SourceFetchError, parse_datetime
-from app.models import Advisory, Cve, SourceHealth, SourceRecord
+from app.models import Advisory, SourceHealth, SourceRecord
 
 logger = logging.getLogger(__name__)
 
@@ -57,13 +57,14 @@ class GhsaIngester(BaseIngester):
         self.per_page = per_page
         self.max_records_per_run = max_records_per_run
         settings = get_runtime_settings()
-        interval = kwargs.pop(
-            "request_interval_seconds", 0.72 if settings.github_token else 60.0
-        )
+        interval = kwargs.pop("request_interval_seconds", 0.72 if settings.github_token else 60.0)
         client = kwargs.get("client")
         self.use_github_quota = kwargs.pop(
             "use_github_quota",
-            not (isinstance(client, httpx.Client) and isinstance(getattr(client, "_transport", None), httpx.MockTransport)),
+            not (
+                isinstance(client, httpx.Client)
+                and isinstance(getattr(client, "_transport", None), httpx.MockTransport)
+            ),
         )
         super().__init__(session, SOURCE, request_interval_seconds=interval, **kwargs)
 
@@ -112,13 +113,22 @@ class GhsaIngester(BaseIngester):
 
                 for raw_advisory in page:
                     if processed_count >= self.max_records_per_run:
-                        logger.info("GHSA periodic run reached maximum %d records", self.max_records_per_run)
+                        logger.info(
+                            "GHSA periodic run reached maximum %d records", self.max_records_per_run
+                        )
                         page_url = None
                         break
                     processed_count += 1
 
                     if not isinstance(raw_advisory, dict):
                         raise SourceFetchError("GitHub returned an invalid advisory entry.")
+                    if not self._has_cve_alias(raw_advisory):
+                        self.stats.records_fetched += 1
+                        self.stats.skip("no_cve_alias")
+                    else:
+                        self.stats.kept_records += 1
+                        if raw_advisory.get("withdrawn_at") is not None:
+                            self.stats.withdrawn_records += 1
                     modified_at = parse_datetime(raw_advisory.get("updated_at"))
                     if modified_at is not None and (
                         latest_modified is None or modified_at > latest_modified
@@ -215,7 +225,9 @@ class GhsaIngester(BaseIngester):
 
         settings = get_runtime_settings()
         delay = (
-            acquire_github_request(periodic=self.__periodic__, has_token=bool(settings.github_token))
+            acquire_github_request(
+                periodic=self.__periodic__, has_token=bool(settings.github_token)
+            )
             if self.use_github_quota
             else 0.0
         )
@@ -230,7 +242,7 @@ class GhsaIngester(BaseIngester):
             request_url = str(httpx.URL(url, params=params)) if params is not None else url
             response = self.client.get(request_url, headers=request_headers)
         except httpx.RequestError as exc:
-            self._mark_failure(None, type(exc).__name__) 
+            self._mark_failure(None, type(exc).__name__)
             raise SourceFetchError("GitHub request failed.") from exc
 
         if response.status_code in {403, 429}:
@@ -258,6 +270,7 @@ class GhsaIngester(BaseIngester):
         if reset:
             try:
                 import time
+
                 return min(max(float(reset) - time.time(), 1.0), 300.0)
             except ValueError:
                 pass
@@ -403,9 +416,7 @@ class GhsaIngester(BaseIngester):
         if not self.source_record_changed(external_id, raw):
             return False
 
-        self.session.execute(
-            insert(Cve).values(id=cve_id).on_conflict_do_nothing(index_elements=[Cve.id])
-        )
+        self.ensure_cve_aliases(normalized["aliases"], cve_id)
         self.store_source_record(
             family=FAMILY,
             external_id=external_id,

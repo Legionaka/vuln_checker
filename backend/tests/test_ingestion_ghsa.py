@@ -45,6 +45,8 @@ def test_ghsa_ingestion_skips_unlinked_and_is_idempotent(db_session: Session) ->
     assert ingester.run() == 1
     assert ingester.stats.records_fetched >= 1
     assert ingester.stats.new_records == 1
+    assert ingester.stats.kept_records == 1
+    assert ingester.stats.skipped_reasons.get("no_cve_alias", 0) >= 1
     advisory = db_session.scalar(select(Advisory))
     assert advisory is not None
     assert advisory.cve_id == "CVE-2025-12345"
@@ -394,7 +396,9 @@ def test_failed_enrichment_never_logs_or_stores_source_keys(
         get_settings.cache_clear()
 
 
-def test_ghsa_runtime_key_changes_request_interval(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ghsa_runtime_key_changes_request_interval(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     get_settings.cache_clear()
     without_key = GhsaIngester(db_session, sleeper=lambda _delay: None)

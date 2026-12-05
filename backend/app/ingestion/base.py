@@ -7,13 +7,14 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, cast
 
 import httpx
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.session import SessionTransaction
 
@@ -37,6 +38,14 @@ class IngestionStats:
     changed_records: int = 0
     unchanged_records: int = 0
     cves_created: int = 0
+    kept_records: int = 0
+    withdrawn_records: int = 0
+    skipped_reasons: dict[str, int] = field(default_factory=dict)
+
+    def skip(self, reason: str) -> None:
+        """Count records intentionally excluded by a source-specific policy."""
+
+        self.skipped_reasons[reason] = self.skipped_reasons.get(reason, 0) + 1
 
 
 class BaseIngester:
@@ -266,7 +275,6 @@ class BaseIngester:
         return (
             current is None
             or current.content_hash.strip() != digest
-            or current.withdrawn_at is not None
         )
 
     def count_record(self, external_id: str, cve_id: str, payload: dict[str, Any]) -> None:
@@ -282,10 +290,8 @@ class BaseIngester:
         ).scalar_one_or_none()
         self.stats.records_fetched += 1
         if current is not None and current.content_hash.strip() == digest:
-            if current.withdrawn_at is None:
-                self.stats.unchanged_records += 1
-                return
-            self.stats.changed_records += 1
+            self.stats.unchanged_records += 1
+            return
         else:
             history_exists = self.session.execute(
                 select(SourceRecord.id)
@@ -303,6 +309,17 @@ class BaseIngester:
         cve_exists = self.session.get(Cve, cve_id) is not None
         if not cve_exists:
             self.stats.cves_created += 1
+
+    def ensure_cve_aliases(self, aliases: list[str], primary_cve_id: str) -> None:
+        """Create minimal CVE rows for aliases before their NVD details arrive."""
+
+        for alias in aliases:
+            existed = self.session.get(Cve, alias) is not None
+            self.session.execute(
+                insert(Cve).values(id=alias).on_conflict_do_nothing(index_elements=[Cve.id])
+            )
+            if alias != primary_cve_id and not existed:
+                self.stats.cves_created += 1
 
     def store_source_record(
         self,
