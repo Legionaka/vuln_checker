@@ -12,9 +12,9 @@ celery_app.conf.update(
     task_routes={
         "vulnwatch.ingest_nvd": {"queue": "nvd", "priority": 0},
         "vulnwatch.ingest_ghsa": {"queue": "ghsa", "priority": 0},
-        "vulnwatch.enrich_nvd_cve": {"queue": "enrichment", "priority": 9},
-        "vulnwatch.enrich_ghsa_cve": {"queue": "enrichment", "priority": 9},
-        "vulnwatch.match_osv_alias": {"queue": "enrichment", "priority": 9},
+        "vulnwatch.enrich_nvd_cve": {"queue": "nvd", "priority": 9},
+        "vulnwatch.enrich_ghsa_cve": {"queue": "ghsa", "priority": 9},
+        "vulnwatch.match_osv_alias": {"queue": "aliases", "priority": 9},
     },
     broker_transport_options={
         "priority_steps": list(range(10)),

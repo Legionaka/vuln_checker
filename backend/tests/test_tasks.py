@@ -1,7 +1,15 @@
 """Celery task registration and periodic schedule tests."""
 
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.models import Advisory, Cve, EnrichmentAttempt, SourceRecord
 from app.tasks.celery_app import celery_app
+from app.tasks.enrich_kev import MAX_ENRICH_ATTEMPTS, _is_due
+from app.tasks.enrichment_queue import enqueue_nvd_cve_enrichment
 from app.tasks.ingest import (
+    _changed_cve_ids,
     enrich_cve,
     enrich_ghsa_cve,
     enrich_nvd_cve,
@@ -11,6 +19,7 @@ from app.tasks.ingest import (
     ingest_nvd,
     ingest_osv,
     match_osv_alias,
+    record_enrichment_attempt,
 )
 
 
@@ -52,10 +61,82 @@ def test_enrichment_dispatches_source_steps_to_independent_queues(monkeypatch) -
 
     assert result == {"cve_id": "CVE-2026-12345", "dispatched": 3}
     assert dispatched == [
-        ("vulnwatch.enrich_nvd_cve", "enrichment"),
-        ("vulnwatch.enrich_ghsa_cve", "enrichment"),
-        ("vulnwatch.match_osv_alias", "enrichment"),
+        ("vulnwatch.enrich_nvd_cve", "nvd"),
+        ("vulnwatch.enrich_ghsa_cve", "ghsa"),
+        ("vulnwatch.match_osv_alias", "aliases"),
     ]
     enrich_priority = celery_app.conf.task_routes["vulnwatch.enrich_nvd_cve"]["priority"]
     ingest_priority = celery_app.conf.task_routes["vulnwatch.ingest_nvd"]["priority"]
     assert enrich_priority > ingest_priority
+
+
+def test_enrichment_attempt_records_outcome_and_increments_count(db_session: Session) -> None:
+    db_session.add(Cve(id="CVE-2026-12345"))
+    db_session.flush()
+    record_enrichment_attempt(db_session, "CVE-2026-12345", "nvd", "error", "HTTPStatusError")
+    db_session.commit()
+    record_enrichment_attempt(db_session, "CVE-2026-12345", "nvd", "found")
+    db_session.commit()
+    row = db_session.get(EnrichmentAttempt, ("CVE-2026-12345", "nvd"))
+    assert row is not None
+    assert (row.attempts, row.outcome, row.last_error) == (2, "found", None)
+
+
+def test_kev_retry_policy_makes_not_found_final_and_backs_off() -> None:
+    now = datetime.now(UTC)
+    assert not _is_due(1, "not_found", now - timedelta(days=2))
+    assert not _is_due(MAX_ENRICH_ATTEMPTS, "error", now - timedelta(days=2))
+    assert not _is_due(1, "rate_limited", now)
+    assert _is_due(1, "rate_limited", now - timedelta(seconds=31))
+
+
+def test_kev_nvd_admission_uses_bounded_nvd_queue(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    calls: list[tuple[str, str]] = []
+
+    class FakeRedis:
+        def eval(self, script: str, *_args: object) -> int:
+            assert "redis.call('SADD', KEYS[2], 'nvd')" in script
+            assert "'ghsa'" not in script
+            return 1
+
+    monkeypatch.setattr("app.tasks.enrichment_queue.get_redis", lambda: FakeRedis())
+    monkeypatch.setattr(
+        "app.tasks.enrichment_queue.celery_app.send_task",
+        lambda name, *, args, queue, priority: calls.append((name, queue)),
+    )
+
+    assert enqueue_nvd_cve_enrichment("CVE-2026-12345") == "queued"
+    assert calls == [("vulnwatch.enrich_nvd_cve", "nvd")]
+
+
+def test_periodic_advisory_ingestion_includes_all_cve_aliases(db_session: Session) -> None:
+    now = datetime.now(UTC)
+    db_session.add_all([Cve(id="CVE-2026-12345"), Cve(id="CVE-2026-12346")])
+    db_session.flush()
+    record = SourceRecord(
+        source="osv",
+        family="advisory",
+        external_id="OSV-ALIAS-TEST",
+        cve_id="CVE-2026-12345",
+        payload={"id": "OSV-ALIAS-TEST"},
+        content_hash="a" * 64,
+        fetched_at=now,
+        is_current=True,
+    )
+    db_session.add(record)
+    db_session.flush()
+    db_session.add(
+        Advisory(
+            source="osv",
+            external_id="OSV-ALIAS-TEST",
+            cve_id="CVE-2026-12345",
+            aliases=["CVE-2026-12345", "CVE-2026-12346"],
+            source_record_id=record.id,
+        )
+    )
+    db_session.flush()
+
+    assert _changed_cve_ids(db_session, "osv", now - timedelta(seconds=1)) == [
+        "CVE-2026-12345",
+        "CVE-2026-12346",
+    ]

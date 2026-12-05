@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_runtime_settings
 from app.core.db import SessionLocal
+from app.ingestion.base import IngestionStats
 from app.ingestion.epss import EpssIngester
 from app.ingestion.ghsa import SOURCE as GHSA_SOURCE
 from app.ingestion.ghsa import GhsaIngester, GithubRateLimitRetry
@@ -21,7 +22,7 @@ from app.ingestion.nvd import SOURCE as NVD_SOURCE
 from app.ingestion.nvd import NvdIngester
 from app.ingestion.osv import SOURCE as OSV_SOURCE
 from app.ingestion.osv import OsvIngester
-from app.models import Advisory, Cve, SourceHealth, SourceRecord
+from app.models import Advisory, Cve, EnrichmentAttempt, SourceHealth, SourceRecord
 from app.tasks.celery_app import celery_app
 from app.tasks.enrichment_queue import (
     complete_enrichment_step,
@@ -34,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 
 class _Ingester(Protocol):
+    stats: IngestionStats
+
     def run(self) -> int: ...
 
 
@@ -43,21 +46,10 @@ def _run_ingestion(
 ) -> dict[str, int]:
     started_at = datetime.now(UTC)
     with SessionLocal() as session:
-        changed = ingester_factory(session).run()
-        changed_ids = (
-            session.execute(
-                select(SourceRecord.cve_id)
-                .where(
-                    SourceRecord.source == source,
-                    SourceRecord.is_current.is_(True),
-                    SourceRecord.fetched_at >= started_at,
-                )
-                .distinct()
-                .order_by(SourceRecord.cve_id)
-            )
-            .scalars()
-            .all()
-        )
+        ingester = ingester_factory(session)
+        changed = ingester.run()
+        stats = ingester.stats
+        changed_ids = _changed_cve_ids(session, source, started_at)
         for cve_id in changed_ids:
             verify_cve(session, cve_id)
         session.commit()
@@ -67,7 +59,47 @@ def _run_ingestion(
         for cve_id, family_count in family_counts.items()
         if family_count < 2
     )
-    return {"changed": changed, "verified": len(changed_ids), "enqueued": queued}
+    result = {
+        "changed": changed,
+        "verified": len(changed_ids),
+        "enqueued": queued,
+        "fetched": stats.records_fetched,
+        "kept": stats.kept_records,
+        "unchanged_hash": stats.unchanged_records,
+        "minimal_cve_created": stats.cves_created,
+        "withdrawn": stats.withdrawn_records,
+    }
+    result.update({f"skipped_{reason}": count for reason, count in stats.skipped_reasons.items()})
+    return result
+
+
+def _changed_cve_ids(session: Session, source: str, started_at: datetime) -> list[str]:
+    """Include every CVE alias on changed advisory records, not just the primary alias."""
+
+    changed_ids = set(
+        session.scalars(
+            select(SourceRecord.cve_id)
+            .where(
+                SourceRecord.source == source,
+                SourceRecord.is_current.is_(True),
+                SourceRecord.fetched_at >= started_at,
+            )
+            .distinct()
+        ).all()
+    )
+    if source in {"ghsa", "osv"}:
+        changed_aliases = session.scalars(
+            select(Advisory.aliases)
+            .join(SourceRecord, SourceRecord.id == Advisory.source_record_id)
+            .where(
+                Advisory.source == source,
+                SourceRecord.is_current.is_(True),
+                SourceRecord.fetched_at >= started_at,
+            )
+        ).all()
+        for aliases in changed_aliases:
+            changed_ids.update(alias for alias in aliases if session.get(Cve, alias) is not None)
+    return sorted(changed_ids)
 
 
 def _source_family_counts(session: Session, cve_ids: Sequence[str]) -> dict[str, int]:
@@ -76,8 +108,7 @@ def _source_family_counts(session: Session, cve_ids: Sequence[str]) -> dict[str,
     if not cve_ids:
         return {}
     records = session.execute(
-        select(SourceRecord.cve_id, SourceRecord.family)
-        .where(
+        select(SourceRecord.cve_id, SourceRecord.family).where(
             SourceRecord.cve_id.in_(cve_ids),
             SourceRecord.is_current.is_(True),
             SourceRecord.withdrawn_at.is_(None),
@@ -121,16 +152,14 @@ def ingest_nvd() -> dict[str, int]:
 _ghsa_rate_limit = "1/s" if get_runtime_settings().github_token else "1/m"
 
 
-@celery_app.task(
-    name="vulnwatch.ingest_ghsa", rate_limit=_ghsa_rate_limit
-)  # type: ignore[untyped-decorator]
+@celery_app.task(name="vulnwatch.ingest_ghsa", rate_limit=_ghsa_rate_limit)  # type: ignore[untyped-decorator]
 def ingest_ghsa() -> dict[str, int]:
     """Fetch GHSA and verify CVEs whose source records changed in this run."""
 
     try:
         return _run_ingestion(GHSA_SOURCE, GhsaIngester)
     except GithubRateLimitRetry as exc:
-        raise ingest_ghsa.retry(countdown=exc.retry_after, max_retries=12)
+        raise ingest_ghsa.retry(countdown=exc.retry_after, max_retries=12) from exc
 
 
 @celery_app.task(name="vulnwatch.ingest_osv")  # type: ignore[untyped-decorator]
@@ -177,9 +206,9 @@ def enrich_cve(cve_id: str) -> dict[str, int | str]:
     initialize_pending_steps(normalized_id)
     dispatched = 0
     for step, task_name, queue in (
-        ("nvd", "vulnwatch.enrich_nvd_cve", "enrichment"),
-        ("ghsa", "vulnwatch.enrich_ghsa_cve", "enrichment"),
-        ("osv", "vulnwatch.match_osv_alias", "enrichment"),
+        ("nvd", "vulnwatch.enrich_nvd_cve", "nvd"),
+        ("ghsa", "vulnwatch.enrich_ghsa_cve", "ghsa"),
+        ("osv", "vulnwatch.match_osv_alias", "aliases"),
     ):
         try:
             celery_app.send_task(
@@ -218,9 +247,30 @@ def enrich_nvd_cve(cve_id: str) -> dict[str, int | str]:
     try:
         with SessionLocal() as session:
             changed = NvdIngester(session).ingest_cve(normalized_id)
+            found = (
+                session.scalar(
+                    select(SourceRecord.id)
+                    .where(
+                        SourceRecord.source == "nvd",
+                        SourceRecord.cve_id == normalized_id,
+                        SourceRecord.is_current.is_(True),
+                        SourceRecord.withdrawn_at.is_(None),
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
+            record_enrichment_attempt(
+                session, normalized_id, "nvd", "found" if found else "not_found"
+            )
+            session.commit()
             _verify_after_enrichment(session, normalized_id)
         return {"cve_id": normalized_id, "changed": changed}
     except Exception as exc:
+        outcome = "rate_limited" if "429" in str(exc) or "403" in str(exc) else "error"
+        with SessionLocal() as session:
+            record_enrichment_attempt(session, normalized_id, "nvd", outcome, type(exc).__name__)
+            session.commit()
         logger.warning("NVD enrichment failed for %s (%s)", normalized_id, type(exc).__name__)
         return {"cve_id": normalized_id, "error": type(exc).__name__}
     finally:
@@ -240,11 +290,34 @@ def enrich_ghsa_cve(cve_id: str) -> dict[str, int | str]:
     try:
         with SessionLocal() as session:
             changed = GhsaIngester(session).ingest_cve(normalized_id)
+            found = (
+                session.scalar(
+                    select(SourceRecord.id)
+                    .where(
+                        SourceRecord.source == "ghsa",
+                        SourceRecord.cve_id == normalized_id,
+                        SourceRecord.is_current.is_(True),
+                        SourceRecord.withdrawn_at.is_(None),
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
+            record_enrichment_attempt(
+                session, normalized_id, "ghsa", "found" if found else "not_found"
+            )
+            session.commit()
             _verify_after_enrichment(session, normalized_id)
         return {"cve_id": normalized_id, "changed": changed}
     except GithubRateLimitRetry as exc:
-        raise enrich_ghsa_cve.retry(countdown=exc.retry_after, max_retries=12)
+        with SessionLocal() as session:
+            record_enrichment_attempt(session, normalized_id, "ghsa", "rate_limited", "rate limit")
+            session.commit()
+        raise enrich_ghsa_cve.retry(countdown=exc.retry_after, max_retries=12) from exc
     except Exception as exc:
+        with SessionLocal() as session:
+            record_enrichment_attempt(session, normalized_id, "ghsa", "error", type(exc).__name__)
+            session.commit()
         logger.warning("GHSA enrichment failed for %s (%s)", normalized_id, type(exc).__name__)
         return {"cve_id": normalized_id, "error": type(exc).__name__}
     finally:
@@ -271,10 +344,36 @@ def match_osv_alias(cve_id: str) -> dict[str, int | str]:
                     )
                 ).all()
             )
+            record_enrichment_attempt(
+                session, normalized_id, "osv", "found" if matches else "not_found"
+            )
             _verify_after_enrichment(session, normalized_id)
         return {"cve_id": normalized_id, "advisories_matched": matches}
     except Exception as exc:
+        with SessionLocal() as session:
+            record_enrichment_attempt(session, normalized_id, "osv", "error", type(exc).__name__)
+            session.commit()
         logger.warning("OSV alias match failed for %s (%s)", normalized_id, type(exc).__name__)
         return {"cve_id": normalized_id, "error": type(exc).__name__}
     finally:
         complete_enrichment_step(normalized_id, "osv")
+
+
+def record_enrichment_attempt(
+    session: Session,
+    cve_id: str,
+    source: str,
+    outcome: str,
+    last_error: str | None = None,
+) -> None:
+    """Persist every targeted enrichment result without storing secrets."""
+
+    row = session.get(EnrichmentAttempt, (cve_id, source))
+    if row is None:
+        row = EnrichmentAttempt(cve_id=cve_id, source=source, attempts=1)
+        session.add(row)
+    else:
+        row.attempts += 1
+    row.last_attempt_at = datetime.now(UTC)
+    row.outcome = outcome
+    row.last_error = last_error[:300] if last_error else None

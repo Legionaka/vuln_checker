@@ -59,6 +59,15 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 ("CVE-2026-12345", "Valid CVE", "A test vulnerability", 9.8),
             ).fetchone()
             assert derived == ("critical", True)
+            connection.execute(
+                "INSERT INTO enrichment_attempt (cve_id, source, outcome) VALUES (%s, %s, %s)",
+                ("CVE-2026-12345", "nvd", "found"),
+            )
+            _assert_rejected(
+                connection,
+                "INSERT INTO enrichment_attempt (cve_id, source, outcome) VALUES (%s, %s, %s)",
+                ("CVE-2026-12345", "ghsa", "bad"),
+            )
             seeded_sources = connection.execute(
                 "SELECT source, family, poll_interval_seconds FROM source_health ORDER BY source"
             ).fetchall()
@@ -257,6 +266,35 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 psycopg.errors.RaiseException,
             )
 
+        with create_engine(migration_url).begin() as migrated_connection:
+            attempt_columns = (
+                migrated_connection.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'enrichment_attempt'"
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert set(attempt_columns) == {
+                "cve_id",
+                "source",
+                "last_attempt_at",
+                "attempts",
+                "outcome",
+                "last_error",
+            }
+
+        command.downgrade(migration_config, "0004_source_health_max_data_age")
+        with create_engine(migration_url).connect() as migrated_connection:
+            attempt_table_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM information_schema.tables "
+                    "WHERE table_name = 'enrichment_attempt'"
+                )
+            ).scalar_one()
+            assert attempt_table_count == 0
         command.downgrade(migration_config, "0003_verification_event_reason")
         with create_engine(migration_url).connect() as migrated_connection:
             max_age_column_count = migrated_connection.execute(

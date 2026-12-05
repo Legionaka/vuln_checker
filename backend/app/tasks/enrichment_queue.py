@@ -82,6 +82,49 @@ def enqueue_cve_enrichment(cve_id: str) -> EnqueueResult:
     return "queued"
 
 
+def enqueue_nvd_cve_enrichment(cve_id: str) -> EnqueueResult:
+    """Reserve shared queue capacity for only the NVD step of a KEV backfill."""
+
+    normalized_id = cve_id.upper()
+    pending_key = f"{PENDING_KEY_PREFIX}{normalized_id}"
+    nvd_reserve_script = _RESERVE_SCRIPT.replace(
+        "redis.call('SADD', KEYS[2], 'nvd', 'ghsa', 'osv')",
+        "redis.call('SADD', KEYS[2], 'nvd')",
+    )
+    try:
+        reserved = int(
+            get_redis().eval(
+                nvd_reserve_script,
+                2,
+                RESERVATION_KEY,
+                pending_key,
+                time.time(),
+                normalized_id,
+                get_settings().enrichment_queue_max_depth,
+                RESERVATION_TTL_SECONDS,
+            )
+        )
+    except RedisError:
+        logger.exception("Could not reserve NVD enrichment for %s", normalized_id)
+        return "unavailable"
+    if reserved == 0:
+        return "already_queued"
+    if reserved < 0:
+        return "full"
+    try:
+        celery_app.send_task(
+            "vulnwatch.enrich_nvd_cve",
+            args=[normalized_id],
+            queue="nvd",
+            priority=9,
+        )
+    except Exception:
+        release_cve_enrichment(normalized_id)
+        logger.exception("Could not enqueue NVD enrichment for %s", normalized_id)
+        return "unavailable"
+    return "queued"
+
+
 def release_cve_enrichment(cve_id: str) -> None:
     """Compatibility helper that releases all steps after an unrecoverable dispatch error."""
 

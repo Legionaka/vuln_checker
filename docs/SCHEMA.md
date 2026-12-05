@@ -175,6 +175,21 @@ One row per data source. Seeded by the migration and updated by ingestion.
 source_health 1 --- * source_record * --- 1 cve 1 --- * verification_event
 ```
 
+## Table `enrichment_attempt` (migration `0005`)
+
+One durable latest-result row per CVE and targeted source. Each run increments `attempts` and updates the outcome and timestamp. `not_found` is final for a CVE/source unless a later source-driven CVE update explicitly reopens it; `error` and `rate_limited` may be retried up to five total attempts with exponential backoff. Error text contains sanitized error categories only.
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `cve_id` | text | no | | **PK**, **FK** to `cve(id)` `ON DELETE CASCADE` |
+| `source` | text | no | | **PK**, **FK** to `source_health(source)` |
+| `last_attempt_at` | timestamptz | no | `now()` | Most recent completed source attempt |
+| `attempts` | integer | no | `1` | Number of recorded source attempts |
+| `outcome` | text | no | | `CHECK` in `found`, `not_found`, `error`, `rate_limited` |
+| `last_error` | text | yes | | Sanitized category; never a URL, response body, or secret |
+
+Primary key: `(cve_id, source)`. This table records targeted lookup outcomes independently from periodic `source_health` and the raw response history in `source_record`.
+
 ## Migration notes
 
 1. One migration named `0001_initial_schema`. Create extensions, functions, tables, indexes, triggers and seed rows in that order. Provide a working `downgrade`.
