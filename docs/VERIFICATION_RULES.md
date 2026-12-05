@@ -26,6 +26,14 @@ Independence is judged by family, not by site. Mirrors and copies of the same re
 
 EPSS is a score, not a report, so it does not count as a source for corroboration.
 
+Evidence eligibility within the `advisory` family is source-aware:
+
+- A GHSA record counts only when its raw GitHub `type` is `reviewed`. Unreviewed GHSA records remain stored for provenance, but do not count for rules, `source_count`, family corroboration or confidence.
+- An OSV record whose ID belongs to a distribution tracker (including Debian, Ubuntu, USN, DSA, Red Hat, SUSE, Amazon Linux, Alpine, Gentoo, Fedora and FreeBSD tracker IDs) counts only when its raw `affected[].ranges` contains a non-empty range. A tracker record with no range, or only a not-affected statement, is not evidence.
+- Other current OSV records and reviewed GHSA records remain advisory evidence; their source family counts once regardless of how many records match.
+
+NVD and CISA KEV records retain the `cve-record` and `kev` families. They never count as `advisory` or `vendor` evidence.
+
 ## Rule order
 
 Rules run in this order. The first that matches decides the status.
