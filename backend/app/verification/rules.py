@@ -24,12 +24,79 @@ class RuleMatch:
 VerificationRule = Callable[[Cve, Sequence[SourceRecord]], RuleMatch | None]
 
 
+DISTRO_TRACKER_PREFIXES = (
+    "DEBIAN-CVE-",
+    "UBUNTU-CVE-",
+    "USN-",
+    "DSA-",
+    "RHSA-",
+    "RLSA-",
+    "RHBA-",
+    "RHEA-",
+    "SUSE-",
+    "ALAS-",
+    "ALPINE-",
+    "GLSA-",
+    "FEDORA-",
+    "FREEBSD-SA-",
+)
+
+
+def _osv_has_affected_range(payload: dict[str, Any]) -> bool:
+    """Return whether raw OSV affected data contains an actual non-empty range."""
+
+    affected = payload.get("affected")
+    if not isinstance(affected, list):
+        return False
+    for item in affected:
+        if not isinstance(item, dict):
+            continue
+        ranges = item.get("ranges")
+        if not isinstance(ranges, list):
+            continue
+        for version_range in ranges:
+            if not isinstance(version_range, dict):
+                continue
+            events = version_range.get("events")
+            if isinstance(events, list) and any(isinstance(event, dict) for event in events):
+                return True
+    return False
+
+
+def _osv_explicitly_not_affected(value: Any) -> bool:
+    """Reject tracker entries whose raw status explicitly says unaffected."""
+
+    if isinstance(value, dict):
+        status = value.get("status")
+        if isinstance(status, str) and status.strip().casefold().replace("-", "_") in {
+            "not_affected",
+            "unaffected",
+        }:
+            return True
+        return any(_osv_explicitly_not_affected(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_osv_explicitly_not_affected(item) for item in value)
+    return False
+
+
+def is_active_evidence(record: SourceRecord) -> bool:
+    """Apply source-specific eligibility consistently to all verification inputs."""
+
+    if not record.is_current or record.withdrawn_at is not None or record.family == "score":
+        return False
+    if record.source == "ghsa":
+        return str(record.payload.get("type", "")).casefold() == "reviewed"
+    if record.source == "osv" and record.external_id.upper().startswith(
+        DISTRO_TRACKER_PREFIXES
+    ):
+        return not _osv_explicitly_not_affected(record.payload) and _osv_has_affected_range(
+            record.payload
+        )
+    return True
+
+
 def _active(records: Sequence[SourceRecord]) -> list[SourceRecord]:
-    return [
-        record
-        for record in records
-        if record.is_current and record.withdrawn_at is None and record.family != "score"
-    ]
+    return [record for record in records if is_active_evidence(record)]
 
 
 def _active_advisory_records(

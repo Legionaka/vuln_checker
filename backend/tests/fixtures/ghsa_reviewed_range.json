@@ -1,0 +1,11 @@
+{
+  "ghsa_id": "GHSA-reviewed-1234-efgh",
+  "type": "reviewed",
+  "identifiers": [{"type": "CVE", "value": "CVE-2025-12345"}],
+  "vulnerabilities": [
+    {
+      "package": {"ecosystem": "npm", "name": "example-package"},
+      "vulnerable_version_range": ">= 1.0.0, < 2.0.0"
+    }
+  ]
+}

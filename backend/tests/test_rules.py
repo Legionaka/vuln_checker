@@ -8,6 +8,7 @@ from typing import Any
 from app.models import Advisory, Cve, SourceRecord
 from app.verification.rules import (
     evaluate_rules,
+    is_active_evidence,
     r1_community_only,
     r2_two_sources,
     r3_vendor_advisory,
@@ -153,7 +154,7 @@ def test_r2_two_sources_match_nonmatch_and_precedence() -> None:
     assert r2_two_sources(_cve(), [_nvd_record()]) is None
     same_family = [
         _record(8, "osv", "advisory", {}),
-        _record(9, "ghsa", "advisory", {}),
+        _record(9, "ghsa", "advisory", {"type": "reviewed"}),
         _record(10, "epss", "score", {}),
     ]
     assert r2_two_sources(_cve(), same_family) is None
@@ -189,3 +190,35 @@ def test_rules_ignore_withdrawn_and_superseded_source_records() -> None:
         current=False,
     )
     assert evaluate_rules(_cve(), [withdrawn, stale_vendor]) is None
+
+
+def test_ghsa_review_and_distro_tracker_range_eligibility() -> None:
+    unreviewed_payload = _fixture("ghsa_unreviewed.json")
+    unreviewed = _record(30, "ghsa", "advisory", unreviewed_payload)
+    unreviewed.external_id = unreviewed_payload["ghsa_id"]
+    unreviewed_row = _advisory_row(unreviewed)
+    assert is_active_evidence(unreviewed) is False
+    assert r3_vendor_advisory(_cve(), [unreviewed], [unreviewed_row]) is None
+    result = evaluate_rules(
+        _cve(), [_nvd_record(), _kev_record(), unreviewed], [unreviewed_row]
+    )
+    assert result is not None and result.rule_id == "r2_two_sources"
+
+    tracker_payload = _fixture("osv_distro_not_affected.json")
+    tracker = _record(31, "osv", "advisory", tracker_payload)
+    tracker.external_id = tracker_payload["id"]
+    tracker_row = _advisory_row(tracker)
+    assert is_active_evidence(tracker) is False
+    assert r3_vendor_advisory(_cve(), [tracker], [tracker_row]) is None
+    assert r4_fixed_version(_cve(), [tracker], [tracker_row]) is None
+    result = evaluate_rules(_cve(), [_nvd_record(), _kev_record(), tracker], [tracker_row])
+    assert result is not None and result.rule_id == "r2_two_sources"
+
+    reviewed_payload = _fixture("ghsa_reviewed_range.json")
+    reviewed = _record(32, "ghsa", "advisory", reviewed_payload)
+    reviewed.external_id = reviewed_payload["ghsa_id"]
+    reviewed_row = _advisory_row(reviewed)
+    reviewed_row.affected = [{"package": "example-package", "ranges": ">= 1.0.0, < 2.0.0"}]
+    assert is_active_evidence(reviewed) is True
+    result = evaluate_rules(_cve(), [reviewed], [reviewed_row])
+    assert result is not None and result.rule_id == "r3_vendor_advisory"

@@ -1,0 +1,13 @@
+{
+  "id": "DEBIAN-CVE-2025-12345",
+  "aliases": ["CVE-2025-12345"],
+  "affected": [
+    {
+      "package": {"ecosystem": "Debian", "name": "example-package"},
+      "ranges": [
+        {"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1.0"}]}
+      ],
+      "database_specific": {"status": "not_affected"}
+    }
+  ]
+}

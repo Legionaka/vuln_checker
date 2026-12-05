@@ -30,6 +30,7 @@ from app.schemas.cve import (
     VerificationEventItem,
     VerificationEventList,
 )
+from app.verification.rules import is_active_evidence
 
 Status = Literal["unverified", "corroborated", "vendor_confirmed", "patched", "disputed"]
 Severity = Literal["critical", "high", "medium", "low"]
@@ -139,18 +140,12 @@ def _source_family_counts(db: Session, cve_ids: list[str]) -> dict[str, int]:
     families: dict[str, set[str]] = {cve_id: set() for cve_id in cve_ids}
     if not cve_ids:
         return {}
-    records = db.execute(
-        select(SourceRecord.cve_id, SourceRecord.family).where(
-            SourceRecord.cve_id.in_(cve_ids),
-            SourceRecord.is_current.is_(True),
-            SourceRecord.withdrawn_at.is_(None),
-            SourceRecord.family != "score",
-        )
-    ).all()
-    for cve_id, family in records:
-        families[cve_id].add(family)
+    records = db.scalars(select(SourceRecord).where(SourceRecord.cve_id.in_(cve_ids))).all()
+    for record in records:
+        if is_active_evidence(record) and record.cve_id in families:
+            families[record.cve_id].add(record.family)
     aliases = db.execute(
-        select(Advisory.aliases, SourceRecord.family)
+        select(Advisory.aliases, SourceRecord)
         .join(SourceRecord, SourceRecord.id == Advisory.source_record_id)
         .where(
             Advisory.aliases.overlap(cve_ids),
@@ -159,10 +154,12 @@ def _source_family_counts(db: Session, cve_ids: list[str]) -> dict[str, int]:
             SourceRecord.withdrawn_at.is_(None),
         )
     ).all()
-    for cve_aliases, family in aliases:
+    for cve_aliases, record in aliases:
+        if not is_active_evidence(record):
+            continue
         for cve_id in cve_ids:
             if cve_id in cve_aliases:
-                families[cve_id].add(family)
+                families[cve_id].add(record.family)
     return {cve_id: len(value) for cve_id, value in families.items()}
 
 

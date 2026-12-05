@@ -1,6 +1,7 @@
 [
   {
     "ghsa_id": "GHSA-abcd-1234-efgh",
+    "type": "reviewed",
     "cve_id": "CVE-2025-12345",
     "identifiers": [
       {"type": "GHSA", "value": "GHSA-abcd-1234-efgh"},

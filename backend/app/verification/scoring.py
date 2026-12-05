@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from app.core.config import Settings, get_settings
 from app.models import Cve, SourceRecord
+from app.verification.rules import is_active_evidence
 
 AUTHORITY_FACTORS = {
     "vendor": Decimal("1.0"),
@@ -27,11 +28,7 @@ def calculate_confidence(
 
     settings = settings or get_settings()
     now = (now or datetime.now(UTC)).astimezone(UTC)
-    active = [
-        record
-        for record in records
-        if record.is_current and record.withdrawn_at is None and record.family != "score"
-    ]
+    active = [record for record in records if is_active_evidence(record)]
     families = {record.family for record in active}
 
     authority_weight = Decimal(settings.confidence_weight_source_authority)

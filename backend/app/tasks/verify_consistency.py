@@ -13,6 +13,23 @@ CHECKS = (
                  FROM advisory a
                  JOIN source_record sr ON sr.id=a.source_record_id
                  WHERE a.withdrawn_at IS NULL AND sr.is_current AND sr.withdrawn_at IS NULL
+                   AND (sr.source <> 'ghsa' OR sr.payload->>'type'='reviewed')
+                   AND (sr.source <> 'osv' OR sr.external_id !~* (
+                     '^(' || 'DEBIAN-CVE-|UBUNTU-CVE-|USN-|DSA-|RHSA-|RHBA-|RHEA-'
+                     || '|RLSA-|SUSE-|ALAS-|ALPINE-|GLSA-|FEDORA-|FREEBSD-SA-)'
+                   )
+                        OR (jsonb_typeof(sr.payload->'affected')='array'
+                            AND EXISTS (
+                              SELECT 1 FROM jsonb_array_elements(sr.payload->'affected') af
+                              CROSS JOIN LATERAL jsonb_array_elements(
+                                CASE WHEN jsonb_typeof(af->'ranges')='array'
+                                     THEN af->'ranges' ELSE '[]'::jsonb END
+                              ) rg
+                              WHERE jsonb_typeof(rg->'events')='array'
+                                AND jsonb_array_length(rg->'events')>0
+                            )
+                            AND NOT jsonb_path_exists(sr.payload,
+                              '$.** ? (@.status == "not_affected" || @.status == "unaffected")')))
                )
                SELECT count(*) FROM active a JOIN cve c ON c.id=a.cve_id
                WHERE c.status NOT IN ('vendor_confirmed','patched','disputed')"""
@@ -26,6 +43,23 @@ CHECKS = (
                  FROM advisory a
                  JOIN source_record sr ON sr.id=a.source_record_id
                  WHERE a.withdrawn_at IS NULL AND sr.is_current AND sr.withdrawn_at IS NULL
+                   AND (sr.source <> 'ghsa' OR sr.payload->>'type'='reviewed')
+                   AND (sr.source <> 'osv' OR sr.external_id !~* (
+                     '^(' || 'DEBIAN-CVE-|UBUNTU-CVE-|USN-|DSA-|RHSA-|RHBA-|RHEA-'
+                     || '|RLSA-|SUSE-|ALAS-|ALPINE-|GLSA-|FEDORA-|FREEBSD-SA-)'
+                   )
+                        OR (jsonb_typeof(sr.payload->'affected')='array'
+                            AND EXISTS (
+                              SELECT 1 FROM jsonb_array_elements(sr.payload->'affected') af
+                              CROSS JOIN LATERAL jsonb_array_elements(
+                                CASE WHEN jsonb_typeof(af->'ranges')='array'
+                                     THEN af->'ranges' ELSE '[]'::jsonb END
+                              ) rg
+                              WHERE jsonb_typeof(rg->'events')='array'
+                                AND jsonb_array_length(rg->'events')>0
+                            )
+                            AND NOT jsonb_path_exists(sr.payload,
+                              '$.** ? (@.status == "not_affected" || @.status == "unaffected")')))
                    AND CASE WHEN jsonb_typeof(a.fixed_versions)='array'
                             THEN jsonb_array_length(a.fixed_versions)>0 ELSE false END
                  UNION
@@ -50,6 +84,23 @@ CHECKS = (
                  FROM advisory a
                  JOIN source_record sr ON sr.id=a.source_record_id
                  WHERE a.withdrawn_at IS NULL AND sr.is_current AND sr.withdrawn_at IS NULL
+                   AND (sr.source <> 'ghsa' OR sr.payload->>'type'='reviewed')
+                   AND (sr.source <> 'osv' OR sr.external_id !~* (
+                     '^(' || 'DEBIAN-CVE-|UBUNTU-CVE-|USN-|DSA-|RHSA-|RHBA-|RHEA-'
+                     || '|RLSA-|SUSE-|ALAS-|ALPINE-|GLSA-|FEDORA-|FREEBSD-SA-)'
+                   )
+                        OR (jsonb_typeof(sr.payload->'affected')='array'
+                            AND EXISTS (
+                              SELECT 1 FROM jsonb_array_elements(sr.payload->'affected') af
+                              CROSS JOIN LATERAL jsonb_array_elements(
+                                CASE WHEN jsonb_typeof(af->'ranges')='array'
+                                     THEN af->'ranges' ELSE '[]'::jsonb END
+                              ) rg
+                              WHERE jsonb_typeof(rg->'events')='array'
+                                AND jsonb_array_length(rg->'events')>0
+                            )
+                            AND NOT jsonb_path_exists(sr.payload,
+                              '$.** ? (@.status == "not_affected" || @.status == "unaffected")')))
                    AND CASE WHEN jsonb_typeof(a.fixed_versions)='array'
                             THEN jsonb_array_length(a.fixed_versions)>0 ELSE false END
                  UNION
@@ -75,6 +126,23 @@ CHECKS = (
                  FROM advisory a
                  JOIN source_record sr ON sr.id=a.source_record_id
                  WHERE a.withdrawn_at IS NULL AND sr.is_current AND sr.withdrawn_at IS NULL
+                   AND (sr.source <> 'ghsa' OR sr.payload->>'type'='reviewed')
+                   AND (sr.source <> 'osv' OR sr.external_id !~* (
+                     '^(' || 'DEBIAN-CVE-|UBUNTU-CVE-|USN-|DSA-|RHSA-|RHBA-|RHEA-'
+                     || '|RLSA-|SUSE-|ALAS-|ALPINE-|GLSA-|FEDORA-|FREEBSD-SA-)'
+                   )
+                        OR (jsonb_typeof(sr.payload->'affected')='array'
+                            AND EXISTS (
+                              SELECT 1 FROM jsonb_array_elements(sr.payload->'affected') af
+                              CROSS JOIN LATERAL jsonb_array_elements(
+                                CASE WHEN jsonb_typeof(af->'ranges')='array'
+                                     THEN af->'ranges' ELSE '[]'::jsonb END
+                              ) rg
+                              WHERE jsonb_typeof(rg->'events')='array'
+                                AND jsonb_array_length(rg->'events')>0
+                            )
+                            AND NOT jsonb_path_exists(sr.payload,
+                              '$.** ? (@.status == "not_affected" || @.status == "unaffected")')))
                  UNION
                  SELECT DISTINCT sr.cve_id FROM source_record sr
                  WHERE sr.family='vendor' AND sr.is_current AND sr.withdrawn_at IS NULL

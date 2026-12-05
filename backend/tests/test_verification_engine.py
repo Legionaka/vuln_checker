@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Advisory, Cve, SourceRecord, VerificationEvent
 from app.verification.engine import verify_cve
+from app.verification.scoring import calculate_confidence
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -519,7 +520,7 @@ def test_disputed_falls_only_after_dispute_record_withdrawal(db_session: Session
         "ghsa",
         "vendor",
         "7" * 64,
-        payload=rule_fixture["vendor_dispute"],
+        payload={**rule_fixture["vendor_dispute"], "type": "reviewed"},
     )
     db_session.flush()
     assert verify_cve(db_session, cve_id).new_status == "disputed"
@@ -653,3 +654,25 @@ def test_verification_status_and_confidence_regression_fixtures(
         assert result.confidence == case["expected_confidence"]
         assert cve.source_count == sum(source != "score" for source in case["records"])
         assert cve.confidence == case["expected_confidence"]
+
+
+def test_unreviewed_ghsa_does_not_change_status_count_or_confidence(
+    db_session: Session,
+) -> None:
+    cve_id = "CVE-2026-32199"
+    cve = _add_cve(db_session, cve_id)
+    nvd = _add_record(db_session, cve_id, "nvd", "cve-record", "e" * 64)
+    kev = _add_record(db_session, cve_id, "cisa_kev", "kev", "f" * 64)
+    ghsa, _advisory = _add_advisory(db_session, cve_id, fixed=False)
+    ghsa.payload = {"type": "unreviewed"}
+    db_session.flush()
+
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    result = verify_cve(db_session, cve_id, now=now)
+
+    assert result.new_status == "corroborated"
+    assert cve.source_count == 2
+    assert result.confidence == calculate_confidence(cve, [nvd, kev], now=now)
+    event = db_session.scalar(select(VerificationEvent).where(VerificationEvent.cve_id == cve_id))
+    assert event is not None
+    assert {item["source"] for item in event.evidence} == {"nvd", "cisa_kev"}

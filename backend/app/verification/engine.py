@@ -10,7 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Advisory, Cve, SourceRecord, VerificationEvent
-from app.verification.rules import RuleMatch, evaluate_rules
+from app.verification.rules import RuleMatch, evaluate_rules, is_active_evidence
 from app.verification.scoring import calculate_confidence
 
 VerificationReason = Literal[
@@ -163,13 +163,17 @@ def verify_cve(
         .scalars()
         .all()
     )
+    eligible_record_ids = {record.id for record in records if is_active_evidence(record)}
+    advisories = [
+        advisory for advisory in advisories if advisory.source_record_id in eligible_record_ids
+    ]
     match: RuleMatch | None = evaluate_rules(cve, records, advisories)
     confidence = calculate_confidence(cve, records, now=now)
     cve.source_count = len(
         {
             record.source
             for record in records
-            if record.family != "score" and record.withdrawn_at is None
+            if is_active_evidence(record)
         }
     )
     _merge_advisory_details(cve, advisories)
@@ -197,7 +201,7 @@ def verify_cve(
             else [
                 record
                 for record in records
-                if record.family != "score" and record.withdrawn_at is None
+                if is_active_evidence(record)
             ]
         )
         event = VerificationEvent(
