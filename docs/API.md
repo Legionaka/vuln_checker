@@ -165,9 +165,11 @@ Webhook payloads are signed with an HMAC header and include the CVE, the change 
 | `GET /meta/sources` | Data sources with attribution and licence |
 | `GET /meta/rules` | Verification rules and weights currently in use |
 | `GET /changelog` | Public log of status changes and rule changes |
-| `GET /health` | Liveness and database check |
+| `GET /health` | Liveness and PostgreSQL and Redis connectivity check |
 
 `GET /meta/sources` returns `items` with `name`, `family`, `attribution`, `licence`, stored `state`, `last_attempt_at` (`last checked`), and `data_published_at`. `state_label` is `Not checked yet` when there has never been an attempt; the stored state is unchanged. `GET /meta/rules` returns the five ordered rules, the `no_match` behavior and the five configured confidence weights. `GET /changelog?limit=50&cursor=...` returns status changes newest first, including `reason`; `limit` is 1–100 and `next_cursor` is opaque and nullable.
+
+`GET /health` returns `{"status":"ok","database":"ok","redis":"ok"}` only when PostgreSQL and Redis both respond. A failed dependency returns the documented error envelope with `database_unavailable` or `redis_unavailable`. API responses include an `X-Request-ID` header. Clients may send a 1–128 character request ID containing letters, digits, `.`, `_` or `-`; invalid values are replaced with a generated ID. JSON application logs include this ID and do not include request query strings or headers.
 
 ## Vendor disputes (Phase 3)
 
