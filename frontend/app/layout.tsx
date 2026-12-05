@@ -1,23 +1,23 @@
 ﻿import type { Metadata } from "next";
 import Link from "next/link";
-import { Cormorant_Garamond, Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
-  weight: ["500"],
+const cormorant = localFont({
+  src: "../public/fonts/cormorant-garamond-latin.woff2",
+  weight: "500",
   variable: "--font-display",
   display: "swap",
 });
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const inter = localFont({
+  src: "../public/fonts/inter-latin.woff2",
+  weight: "100 900",
   variable: "--font-ui",
   display: "swap",
 });
-const jetbrains = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const jetbrains = localFont({
+  src: "../public/fonts/jetbrains-mono-latin.woff2",
+  weight: "100 800",
   variable: "--font-mono",
   display: "swap",
 });
