@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import argparse
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
+from app.ingestion.ghsa import GhsaIngester
 from app.models import Advisory, Cve, SourceRecord
 from app.verification.engine import verify_cve
-from app.ingestion.ghsa import GhsaIngester
 
 BATCH_SIZE = 500
 
