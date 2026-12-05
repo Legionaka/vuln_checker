@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api.rate_limit import enforce_rate_limit
 from app.core.db import get_db
 from app.main import app
 from app.models import Cve
@@ -36,6 +37,9 @@ def test_cve_feed_filter_p95_over_two_thousand_rows(db_session: Session, capsys)
     )
     db_session.flush()
     app.dependency_overrides[get_db] = lambda: db_session
+    # The benchmark measures database/API latency, not the separate 120/minute
+    # public quota; its 135 requests would otherwise test the limiter instead.
+    app.dependency_overrides[enforce_rate_limit] = lambda: None
     cases = {
         "q": {"q": "security"},
         "status": {"status": "patched"},
