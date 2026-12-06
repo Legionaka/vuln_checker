@@ -19,6 +19,8 @@ node_modules/
 .next/
 out/
 *.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
 npm-debug.log*
 
 # Editors and operating systems
