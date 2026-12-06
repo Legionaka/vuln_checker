@@ -9,12 +9,13 @@ Copy `.env.example` to `.env`, review the database password, public API URLs, fr
 ```sh
 make up
 make migrate
-make seed
+# Optional, disposable development database only:
+make seed ALLOW_FIXTURE_SEED=1
 ```
 
 The stack exposes the web app on port 3000, the API on port 8000, PostgreSQL on 5432 and Redis on 6379. PostgreSQL data is held in the `postgres_data` named volume. `make down` stops containers and preserves that volume. To remove it, use `docker compose down --volumes`; this permanently deletes the local database.
 
-On Windows PowerShell, use `./dev.ps1 -Task up`, then `migrate` and `seed`. The script also accepts `down`, `test`, `lint`, `status`, `logs`, `enrich-kev`, `reverify-all` and `verify-consistency`.
+On Windows PowerShell, use `./dev.ps1 -Task up`, then `migrate`. Fixture seeding is blocked unless explicitly allowed with `./dev.ps1 -Task seed -AllowFixtureSeed`; only use that switch for a disposable development database. `make seed` likewise requires `ALLOW_FIXTURE_SEED=1`. The script also accepts `down`, `test`, `lint`, `status`, `logs`, `enrich-kev`, `reverify-all` and `verify-consistency`.
 
 ## Health and logs
 

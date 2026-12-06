@@ -17,7 +17,7 @@ lint:
 	docker compose exec api mypy app
 
 seed:
-	docker compose exec api python -m app.seed
+	docker compose exec api python -m app.seed $(if $(filter 1,$(ALLOW_FIXTURE_SEED)),--allow-fixtures)
 
 ingest-live-smoke:
 	docker compose exec api python -m app.ingestion.live_smoke

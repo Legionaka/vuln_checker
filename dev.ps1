@@ -1,6 +1,7 @@
 param(
     [ValidateSet("up", "down", "migrate", "test", "lint", "seed", "status", "logs", "enrich-kev", "reverify-all", "verify-consistency")]
-    [string]$Task = "up"
+    [string]$Task = "up",
+    [switch]$AllowFixtureSeed
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,7 +25,12 @@ switch ($Task) {
         Invoke-Compose @("exec", "-T", "api", "ruff", "check", "app", "tests")
         Invoke-Compose @("exec", "-T", "api", "mypy", "app")
     }
-    "seed"    { Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.seed") }
+    "seed"    {
+        if (-not $AllowFixtureSeed) {
+            throw "Fixture seeding is blocked. Pass -AllowFixtureSeed to confirm this database is disposable."
+        }
+        Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.seed", "--allow-fixtures")
+    }
     "status"  { Invoke-Compose @("ps") }
     "logs"    { Invoke-Compose @("logs", "-f", "api", "worker", "beat", "frontend") }
     "enrich-kev" { Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.tasks.enrich_kev") }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
@@ -54,5 +55,21 @@ def seed() -> int:
         client.close()
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
+    """Require an explicit opt-in before loading fixtures into the configured database."""
+
+    parser = argparse.ArgumentParser(description="Load recorded source fixtures for local demos.")
+    parser.add_argument(
+        "--allow-fixtures",
+        action="store_true",
+        help="explicitly allow fixture rows in the configured database",
+    )
+    args = parser.parse_args(argv)
+    if not args.allow_fixtures:
+        parser.error("refusing to load fixtures without --allow-fixtures")
     print(f"Fixture seed complete; {seed()} source records changed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
