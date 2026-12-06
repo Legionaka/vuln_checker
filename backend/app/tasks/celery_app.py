@@ -7,7 +7,7 @@ from app.core.config import get_settings
 settings = get_settings()
 celery_app = Celery("vulnwatch", broker=settings.redis_url, backend=settings.redis_url)
 celery_app.conf.update(
-    imports=("app.tasks.ingest",),
+    imports=("app.tasks.ingest", "app.tasks.live_retention"),
     timezone="UTC",
     task_routes={
         "vulnwatch.ingest_nvd": {"queue": "nvd", "priority": 0},
@@ -41,6 +41,10 @@ celery_app.conf.update(
         "ingest-epss-configured-interval": {
             "task": "vulnwatch.ingest_epss",
             "schedule": settings.epss_poll_interval_seconds,
+        },
+        "prune-live-data-daily": {
+            "task": "vulnwatch.prune_live_data",
+            "schedule": 24 * 60 * 60,
         },
     },
 )

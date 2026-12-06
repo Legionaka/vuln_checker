@@ -17,7 +17,7 @@ Column-level definition for the first Alembic migration: `cve`, `source_record`,
 | Name | Values |
 |---|---|
 | status | `unverified`, `corroborated`, `vendor_confirmed`, `patched`, `disputed` |
-| family | `cve-record`, `kev`, `advisory`, `vendor`, `community` |
+| family | `cve-record`, `kev`, `advisory`, `vendor`, `community`, `score`, `live` |
 | source state | `live`, `delayed`, `offline` |
 | severity | `none`, `low`, `medium`, `high`, `critical` (derived, see `cve.severity`) |
 
@@ -176,6 +176,64 @@ One row per data source. Seeded by the migration and updated by ingestion.
 ```
 source_health 1 --- * source_record * --- 1 cve 1 --- * verification_event
 ```
+
+## Live threats (migration `0006_live_observations`)
+
+### Table `attack_observation`
+
+One aggregated measurement for a target/observed country and source time bucket. The `value` and `unit`
+are stored as returned by the source; Radar target-location percentages use `share_percent`, not event counts.
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | bigint identity | no | | PK |
+| `source` | text | no | | FK to `source_health(source)` |
+| `attack_type` | text | no | | CHECK: `network_layer`, `application_layer`, `other` |
+| `target_country` | char(2) | no | | ISO 3166-1 alpha-2 target or observed location only |
+| `bucket_start` | timestamptz | no | | |
+| `bucket_seconds` | integer | no | | CHECK > 0 |
+| `value` | double precision | no | | Source value |
+| `unit` | text | no | | For example `share_percent` or `normalized` |
+| `observed_at` | timestamptz | no | | Bucket end or source timestamp |
+| `fetched_at` | timestamptz | no | `now()` | |
+
+Unique `(source, attack_type, target_country, bucket_start, bucket_seconds)`. Indexes:
+`ix_attack_observation_bucket_start (bucket_start DESC)` and
+`ix_attack_observation_country_bucket (target_country, bucket_start DESC)`. Daily retention deletes rows
+whose `bucket_start` is older than 30 days.
+
+### Table `live_signal`
+
+Sanitized signal metadata suitable for display. Raw indicator values belong only in `source_record.payload` and
+are never exposed from the public API.
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | bigint identity | no | | PK |
+| `source` | text | no | | FK to `source_health(source)` |
+| `external_id` | text | no | | Source record identity |
+| `signal_type` | text | no | | CHECK: `traffic_change`, `malware_indicator`, `c2_indicator`, `scanner_activity`, `other` |
+| `title` | text | no | | Plain sentence, never URL, IP or hash |
+| `target_country` | char(2) | yes | | Target or observed location only |
+| `cve_id` | text | yes | | FK to `cve(id)` ON DELETE SET NULL; only a known, source-tagged CVE |
+| `reference_url` | text | yes | | Link to source's own entry page |
+| `observed_at` | timestamptz | no | | |
+| `fetched_at` | timestamptz | no | `now()` | |
+
+Unique `(source, external_id)`. Indexes: `ix_live_signal_observed_id (observed_at DESC, id DESC)` and
+partial `ix_live_signal_cve_id (cve_id) WHERE cve_id IS NOT NULL`. Daily retention deletes rows whose
+`observed_at` is older than 14 days.
+
+### Live source seeds
+
+| source | family | poll interval | max data age | attribution | licence |
+|---|---|---:|---:|---|---|
+| `cloudflare_radar` | `live` | 900s | 1800s | Source: Cloudflare Radar | CC BY-NC 4.0; non-commercial use only |
+| `abusech` | `live` | 300s | 900s | Source: abuse.ch (URLhaus and ThreatFox) | Community API fair use; commercial or for-profit use may require a paid subscription |
+
+Radar's stored polling interval is longer than one 15-minute bucket and its freshness allowance permits two
+bucket intervals to account for publication delay. abuse.ch exports update every five minutes and must not be
+polled more often than that, so its poll interval is 300 seconds with a three-interval freshness allowance.
 
 ## Table `enrichment_attempt` (migration `0005`)
 

@@ -82,7 +82,9 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "SELECT source, family, poll_interval_seconds FROM source_health ORDER BY source"
             ).fetchall()
             assert seeded_sources == [
+                ("abusech", "live", 300),
                 ("cisa_kev", "kev", 21600),
+                ("cloudflare_radar", "live", 900),
                 ("epss", "score", 86400),
                 ("ghsa", "advisory", 1800),
                 ("nvd", "cve-record", 1800),
@@ -92,13 +94,66 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "SELECT source, max_data_age_seconds, attribution_text, licence "
                 "FROM source_health ORDER BY source"
             ).fetchall()
-            assert all(row[1] is None for row in freshness_values)
-            kev_source_health = freshness_values[0]
+            original_sources = [
+                row for row in freshness_values if row[0] not in {"abusech", "cloudflare_radar"}
+            ]
+            assert all(row[1] is None for row in original_sources)
+            kev_source_health = next(row for row in freshness_values if row[0] == "cisa_kev")
             assert kev_source_health == (
                 "cisa_kev",
                 None,
                 "Source: CISA Known Exploited Vulnerabilities Catalog",
                 "CC0 1.0 Universal",
+            )
+            live_sources = connection.execute(
+                "SELECT source, family, poll_interval_seconds, max_data_age_seconds, "
+                "attribution_text, licence FROM source_health WHERE family = 'live' ORDER BY source"
+            ).fetchall()
+            assert live_sources == [
+                (
+                    "abusech", "live", 300, 900,
+                    "Source: abuse.ch (URLhaus and ThreatFox)",
+                    "Community API fair use; commercial or for-profit use may require "
+                    "a paid subscription",
+                ),
+                (
+                    "cloudflare_radar", "live", 900, 1800,
+                    "Source: Cloudflare Radar", "CC BY-NC 4.0; non-commercial use only",
+                ),
+            ]
+            live_columns = connection.execute(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE table_name IN ('attack_observation','live_signal') "
+                "ORDER BY table_name, ordinal_position"
+            ).fetchall()
+            assert [column for _, column in live_columns] == [
+                "id", "source", "attack_type", "target_country", "bucket_start", "bucket_seconds",
+                "value", "unit", "observed_at", "fetched_at", "id", "source", "external_id",
+                "signal_type", "title", "target_country", "cve_id", "reference_url",
+                "observed_at", "fetched_at",
+            ]
+            connection.execute(
+                "INSERT INTO attack_observation "
+                "(source, attack_type, target_country, bucket_start, bucket_seconds, "
+                "value, unit, observed_at) "
+                "VALUES (%s, %s, %s, now(), %s, %s, %s, now())",
+                ("cloudflare_radar", "network_layer", "ZA", 900, 7.5, "share_percent"),
+            )
+            _assert_rejected(
+                connection,
+                "INSERT INTO attack_observation "
+                "(source, attack_type, target_country, bucket_start, bucket_seconds, "
+                "value, unit, observed_at) "
+                "VALUES (%s, %s, %s, now(), %s, %s, %s, now())",
+                ("cloudflare_radar", "origin_country", "ZA", 900, 7.5, "share_percent"),
+            )
+            _assert_rejected(
+                connection,
+                "INSERT INTO attack_observation "
+                "(source, attack_type, target_country, bucket_start, bucket_seconds, "
+                "value, unit, observed_at) "
+                "VALUES (%s, %s, %s, now(), %s, %s, %s, now())",
+                ("cloudflare_radar", "network_layer", "ZA", 0, 7.5, "share_percent"),
             )
             advisory_columns = connection.execute(
                 "SELECT column_name FROM information_schema.columns "
@@ -298,6 +353,18 @@ def test_initial_migration_constraints_and_downgrade() -> None:
 
         command.downgrade(migration_config, "0005_enrichment_attempt")
         with create_engine(migration_url).connect() as migrated_connection:
+            live_table_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM information_schema.tables "
+                    "WHERE table_name IN ('attack_observation', 'live_signal')"
+                )
+            ).scalar_one()
+            live_source_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM source_health "
+                    "WHERE source IN ('cloudflare_radar', 'abusech')"
+                )
+            ).scalar_one()
             alias_index_count = migrated_connection.execute(
                 text("SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_advisory_aliases'")
             ).scalar_one()
@@ -308,6 +375,8 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 )
             ).scalar_one()
             assert alias_index_count == 0
+            assert live_table_count == 0
+            assert live_source_count == 0
             assert product_search_count == 0
         command.downgrade(migration_config, "0004_source_health_max_data_age")
         with create_engine(migration_url).connect() as migrated_connection:
