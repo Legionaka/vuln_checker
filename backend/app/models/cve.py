@@ -70,7 +70,8 @@ class Cve(Base):
         TSVECTOR,
         Computed(
             "to_tsvector('english', coalesce(id, '') || ' ' || "
-            "coalesce(title, '') || ' ' || coalesce(description, ''))",
+            "coalesce(title, '') || ' ' || coalesce(description, '') || ' ' || "
+            "coalesce(affected::text, ''))",
             persisted=True,
         ),
         nullable=False,

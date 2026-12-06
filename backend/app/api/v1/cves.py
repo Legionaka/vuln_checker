@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.rate_limit import enforce_rate_limit
@@ -68,10 +68,6 @@ def _invalid_parameter(message: str = "Invalid parameter.") -> HTTPException:
         status_code=400,
         detail={"error": {"code": "invalid_parameter", "message": message}},
     )
-
-
-def _escape_like(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _sort_expression(sort: Sort) -> Any:
@@ -140,7 +136,14 @@ def _source_family_counts(db: Session, cve_ids: list[str]) -> dict[str, int]:
     families: dict[str, set[str]] = {cve_id: set() for cve_id in cve_ids}
     if not cve_ids:
         return {}
-    records = db.scalars(select(SourceRecord).where(SourceRecord.cve_id.in_(cve_ids))).all()
+    records = db.scalars(
+        select(SourceRecord).where(
+            SourceRecord.cve_id.in_(cve_ids),
+            SourceRecord.is_current,
+            SourceRecord.withdrawn_at.is_(None),
+            SourceRecord.family != "score",
+        )
+    ).all()
     for record in records:
         if is_active_evidence(record) and record.cve_id in families:
             families[record.cve_id].add(record.family)
@@ -203,13 +206,8 @@ def list_cves(
     if q:
         query = q.strip()
         if query:
-            escaped = _escape_like(query)
             statement = statement.where(
-                or_(
-                    Cve.search_vector.op("@@")(func.websearch_to_tsquery("english", query)),
-                    Cve.id.ilike(f"%{escaped}%", escape="\\"),
-                    cast(Cve.affected, String).ilike(f"%{escaped}%", escape="\\"),
-                )
+                Cve.search_vector.op("@@")(func.websearch_to_tsquery("english", query))
             )
     if statuses:
         statement = statement.where(Cve.status.in_(statuses))

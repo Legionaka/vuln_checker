@@ -59,6 +59,16 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 ("CVE-2026-12345", "Valid CVE", "A test vulnerability", 9.8),
             ).fetchone()
             assert derived == ("critical", True)
+            product_search = connection.execute(
+                "UPDATE cve SET affected = %s::jsonb WHERE id = %s "
+                "RETURNING search_vector @@ plainto_tsquery('english', 'SearchOnlyWidget')",
+                ('[{"product":"SearchOnlyWidget"}]', "CVE-2026-12345"),
+            ).fetchone()
+            assert product_search == (True,)
+            alias_index = connection.execute(
+                "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_advisory_aliases'"
+            ).fetchone()
+            assert alias_index is not None and "USING gin (aliases)" in alias_index[0]
             connection.execute(
                 "INSERT INTO enrichment_attempt (cve_id, source, outcome) VALUES (%s, %s, %s)",
                 ("CVE-2026-12345", "nvd", "found"),
@@ -286,6 +296,19 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "last_error",
             }
 
+        command.downgrade(migration_config, "0005_enrichment_attempt")
+        with create_engine(migration_url).connect() as migrated_connection:
+            alias_index_count = migrated_connection.execute(
+                text("SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_advisory_aliases'")
+            ).scalar_one()
+            product_search_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM cve WHERE id = 'CVE-2026-12345' "
+                    "AND search_vector @@ plainto_tsquery('english', 'SearchOnlyWidget')"
+                )
+            ).scalar_one()
+            assert alias_index_count == 0
+            assert product_search_count == 0
         command.downgrade(migration_config, "0004_source_health_max_data_age")
         with create_engine(migration_url).connect() as migrated_connection:
             attempt_table_count = migrated_connection.execute(

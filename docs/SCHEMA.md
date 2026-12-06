@@ -50,7 +50,7 @@ One row per CVE.
 | `fixed_versions` | jsonb | no | `'[]'` | List of `{ "product", "version", "source" }` objects |
 | `reference_links` | jsonb | no | `'[]'` | List of `{ "url", "label" }` objects. Not named `references`, which is reserved in SQL. |
 | `source_count` | smallint | no | `0` | Number of distinct sources with current, non-withdrawn records attached to this CVE, including advisories matched through their CVE aliases. Maintained by the engine. |
-| `search_vector` | tsvector | no | generated | `GENERATED ALWAYS AS (to_tsvector('english', coalesce(id,'') \|\| ' ' \|\| coalesce(title,'') \|\| ' ' \|\| coalesce(description,''))) STORED` |
+| `search_vector` | tsvector | no | generated | `GENERATED ALWAYS AS (to_tsvector('english', coalesce(id,'') || ' ' || coalesce(title,'') || ' ' || coalesce(description,'') || ' ' || coalesce(affected::text,''))) STORED`; covers IDs, titles, descriptions, products and vendors |
 | `created_at` | timestamptz | no | `now()` | |
 | `updated_at` | timestamptz | no | `now()` | Our last change to the row. Kept current by trigger `set_updated_at()`. The feed sorts on this. |
 
@@ -68,6 +68,8 @@ One row per CVE.
 | `ix_cve_search_vector` | `GIN (search_vector)` | Full-text search |
 | `ix_cve_title_trgm` | `GIN (title gin_trgm_ops)` | Partial title matching |
 | `ix_cve_affected` | `GIN (affected jsonb_path_ops)` | Product and vendor filters |
+
+The `advisory.aliases` array has `ix_advisory_aliases` (`GIN (aliases)`) for alias-to-CVE lookups.
 
 ## Table `source_record`
 

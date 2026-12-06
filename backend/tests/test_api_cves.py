@@ -251,6 +251,20 @@ def test_search_route_returns_the_feed_shape(api_client: TestClient, db_session:
     assert response.json()["items"][0]["id"] == "CVE-2026-32131"
 
 
+def test_search_finds_affected_product_terms(api_client: TestClient, db_session: Session) -> None:
+    cve = _add_cve(
+        db_session,
+        "CVE-2026-32132",
+        title="Generic security issue",
+    )
+    cve.affected = [{"vendor": "Acme", "product": "Searchable Widget"}]
+
+    response = api_client.get("/api/v1/cves", params={"q": "Searchable Widget"})
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == ["CVE-2026-32132"]
+
+
 def test_invalid_parameters_and_missing_cve_use_documented_errors(api_client: TestClient) -> None:
     invalid = api_client.get("/api/v1/cves", params={"status": "invented"})
     assert invalid.status_code == 400
