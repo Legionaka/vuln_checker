@@ -49,7 +49,8 @@ def test_request_id_is_echoed_and_written_to_json_log(
     try:
         with TestClient(app) as client:
             response = client.get(
-                "/api/v1/health", headers={"X-Request-ID": "test.request-42"}
+                "/api/v1/health?probe=never-log-this",
+                headers={"X-Request-ID": "test.request-42"},
             )
     finally:
         app.dependency_overrides.clear()
@@ -73,6 +74,7 @@ def test_request_id_is_echoed_and_written_to_json_log(
     payload = json.loads(JsonFormatter().format(record))
     assert payload["request_id"] == "test.request-42"
     assert payload["message"] == "HTTP request complete"
+    assert "never-log-this" not in json.dumps(payload)
 
 
 def test_invalid_request_id_is_replaced_with_a_safe_value() -> None:

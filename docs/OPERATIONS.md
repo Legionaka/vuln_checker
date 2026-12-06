@@ -26,7 +26,7 @@ docker compose ps
 docker compose logs -f api worker nvd-worker ghsa-worker alias-worker enrichment-worker beat
 ```
 
-API application logs are JSON lines. HTTP request log entries include the request method, path, status, duration and `request_id`. The response includes `X-Request-ID`; valid incoming IDs use letters, digits, `.`, `_` or `-` and are at most 128 characters. Other values are replaced with a generated ID. Query strings, request headers and credential values are not logged. Do not add credentials to URLs or log messages.
+API application logs are JSON lines. HTTP request log entries include the request method, path, status, duration and `request_id`. The response includes `X-Request-ID`; valid incoming IDs use letters, digits, `.`, `_` or `-` and are at most 128 characters. Other values are replaced with a generated ID. Uvicorn access logging is disabled because it emits full URLs. Query strings, request headers and credential values are not logged. Do not add credentials to URLs or log messages.
 
 ## Scheduled ingestion and pacing
 
