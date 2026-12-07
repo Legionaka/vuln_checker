@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from datetime import UTC, datetime, timedelta
 
 from celery import shared_task  # type: ignore[import-untyped]
+from redis.exceptions import RedisError
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -18,12 +20,16 @@ from app.models.source_health import SourceHealth
 
 DEMO_ATTRIBUTION = "Simulated data for demonstration"
 DEMO_LICENSE = "Synthetic demonstration data; no third-party licence"
+logger = logging.getLogger(__name__)
 
 
 def write_demo_data(session: Session, now: datetime | None = None) -> tuple[int, int]:
     """Upsert a small synthetic country-level view and safe display signals."""
     observed = now or datetime.now(UTC)
     bucket = observed.replace(minute=(observed.minute // 15) * 15, second=0, microsecond=0)
+    signal_bucket = observed.replace(
+        second=0 if observed.second < 30 else 30, microsecond=0
+    )
     source_rows = [
         {
             "source": source,
@@ -106,7 +112,7 @@ def write_demo_data(session: Session, now: datetime | None = None) -> tuple[int,
     signal_rows = [
         {
             "source": source,
-            "external_id": f"demo:{key}:{bucket.isoformat()}",
+            "external_id": f"demo:{key}:{signal_bucket.isoformat()}",
             "signal_type": kind,
             "title": title,
             "target_country": country,
@@ -189,8 +195,55 @@ def write_live_demo_task() -> dict[str, int]:
     """Write demo rows when the environment explicitly enables demo mode."""
     if not get_runtime_settings().live_demo:
         return {"observations": 0, "signals": 0}
+    from app.api.v1.live import _signal_item, publish_live_event
+    from app.core.redis import get_redis
+
+    now = datetime.now(UTC)
     with SessionLocal() as session:
-        observations, signals = write_demo_data(session)
+        observations, signals = write_demo_data(session, now)
+        recent_signals = session.scalars(
+            select(LiveSignal)
+            .where(
+                LiveSignal.source.in_(("demo_radar", "demo_signals")),
+                LiveSignal.fetched_at == now,
+            )
+            .order_by(LiveSignal.id)
+        ).all()
+        health_rows = session.scalars(
+            select(SourceHealth).where(
+                SourceHealth.source.in_(("demo_radar", "demo_signals"))
+            )
+        ).all()
+        health = {row.source: row for row in health_rows}
+        try:
+            redis_client = get_redis()
+            for signal in recent_signals:
+                if signal.source in health:
+                    item = _signal_item(signal, health[signal.source], now).model_dump(
+                        mode="json"
+                    )
+                    publish_live_event(redis_client, "signal", item, signal.id)
+            for source in health_rows:
+                publish_live_event(
+                    redis_client,
+                    "source_state",
+                    {
+                        "source": source.source,
+                        "name": source.display_name,
+                        "state": source.state,
+                        "state_label": source.state,
+                        "last_updated": (
+                            source.last_success_at.isoformat()
+                            if source.last_success_at is not None
+                            else None
+                        ),
+                        "attribution": source.attribution_text,
+                    },
+                )
+        except RedisError:
+            logger.warning(
+                "Redis pub/sub unavailable; live clients will refresh on their next poll."
+            )
         return {"observations": observations, "signals": signals}
 
 

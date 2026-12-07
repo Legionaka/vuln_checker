@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     frontend_origin: str = "http://localhost:3000"
     live_demo: bool = False
+    live_stream_limit: int = Field(default=3, ge=1, le=20)
     nvd_api_key: str | None = None
     github_token: str | None = None
     osv_modified_id_url: str = "https://storage.googleapis.com/osv-vulnerabilities/modified_id.csv"

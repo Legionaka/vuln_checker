@@ -90,60 +90,78 @@ Linked community items. AI summaries include `"summary_ai": true`.
 
 Searches CVE IDs, titles, descriptions, products and vendors. Same response shape as `/cves`.
 
-## Live threats (Phase 2)
+## Live threats (Stage 4)
 
-All values are aggregated and time-bucketed. Locations are where traffic was observed, not who sent it.
+All observations are aggregated and time-bucketed. Country codes identify target or observed locations only.
+The API never returns origin countries or raw indicator URLs, IPs or hashes. Records are retained for 30 days
+for `attack_observation` and 14 days for `live_signal`.
+
+All REST routes below use the public API quota of 120 requests per client per minute and return
+`X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers. Responses include
+`demo_data`; when synthetic sources are active the API also returns `X-Data-Mode: Demo data`. Demo-only
+aggregates and signals are returned during demo mode and are never combined with real observations.
 
 ### `GET /live/sources`
 
-Feed status per source.
+Returns live feed health, terms and attribution. `state_label` is `Not checked yet` when there has never
+been an attempt; otherwise it is one of `live`, `delayed` or `offline`.
 
 ```json
 {
   "items": [
-    { "name": "Cloudflare Radar", "state": "live", "last_updated": "2026-11-29T10:14:00Z", "attribution": "Source: Cloudflare Radar" }
-  ]
+    {
+      "source": "cloudflare_radar",
+      "name": "Cloudflare Radar",
+      "state": "live",
+      "state_label": "live",
+      "last_attempt_at": "2026-11-29T10:15:00Z",
+      "last_updated": "2026-11-29T10:14:00Z",
+      "data_published_at": "2026-11-29T10:14:00Z",
+      "age_seconds": 60,
+      "attribution": "Source: Cloudflare Radar",
+      "licence": "CC BY-NC 4.0; non-commercial use only"
+    }
+  ],
+  "demo_data": false
 }
 ```
 
-States: `live`, `delayed`, `offline`.
+### `GET /live/hotspots?window=15m|1h|24h`
 
-### `GET /live/hotspots?window=1h`
-
-One entry per country for the window (`15m`, `1h`, `24h`).
+Returns one point per target country. For Radar `value` is a percentage, not an event count. For each
+country and attack type the API takes the mean of the source bucket values inside the window; its point
+value is the highest of those per-type means. This preserves each layer's percentage denominator.
 
 ```json
 {
   "window": "1h",
+  "unit": "share_percent",
+  "legend": "Point size shows the highest mean layer share of observed attack traffic toward that country in the selected window. Brighter points were observed more recently.",
   "items": [
-    { "country": "DE", "count": 18, "latest_at": "2026-11-29T10:12:00Z", "top_type": "web_exploit_attempt" }
-  ]
+    { "country": "DE", "value": 18.0, "unit": "share_percent", "latest_at": "2026-11-29T10:12:00Z", "top_type": "network_layer" }
+  ],
+  "demo_data": false
 }
 ```
 
 ### `GET /live/hotspots/{country}?window=1h`
 
-The details panel data: totals, a breakdown by type, and the latest signals.
-
-```json
-{
-  "country": "DE",
-  "count": 18,
-  "by_type": [ { "type": "web_exploit_attempt", "count": 7 } ],
-  "signals": [
-    { "observed_at": "2026-11-29T10:12:00Z", "type": "web_exploit_attempt", "source": "Cloudflare Radar", "cve": "CVE-2026-1234" }
-  ],
-  "note": "Location comes from IP geolocation and can be wrong."
-}
-```
+Returns the same aggregation and per-type values plus up to five latest sanitized signals for that target
+country. An empty aggregate returns value zero and empty `by_type` and `signals` lists.
 
 ### `GET /live/signals?limit=10`
 
-Latest signals across all countries. `cve` is null when the source gives none.
+Returns 1–100 latest sanitized signals. Each item contains its source name and attribution, age, target
+country (if supplied), optional existing CVE link and source entry link. Titles are scrubbed of raw indicator
+values, and source links are returned only for allowlisted official entry hosts.
 
 ### `GET /live/stream`
 
-Server-Sent Events. Event types: `signal`, `source_state`. Clients reconnect with `Last-Event-ID`.
+Server-Sent Events use Redis pub/sub so updates reach all API workers. Event types are `signal` and
+`source_state`. A new connection receives current source-state snapshots. Numeric `Last-Event-ID` resumes
+signal replay, limited to the latest 100 records after that ID. The server sends heartbeat comments every
+15 seconds. Streams are not charged against the REST quota; Redis leases cap each client to
+`LIVE_STREAM_LIMIT` concurrent streams (default 3). Redis unavailability returns 503.
 
 ## Watchlists and alerts (Phase 2)
 

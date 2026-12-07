@@ -24,6 +24,7 @@ app.add_middleware(
     allow_origins=[settings.frontend_origin],
     allow_methods=["GET"],
     allow_headers=["*"],
+    expose_headers=["X-Data-Mode"],
 )
 app.add_middleware(RequestIdMiddleware)
 app.include_router(v1_router, prefix="/api/v1")
