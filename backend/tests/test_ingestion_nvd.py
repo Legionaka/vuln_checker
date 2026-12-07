@@ -12,14 +12,34 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.ingestion.nvd import NvdIngester
+from app.ingestion.nvd import NvdIngester, _title
 from app.models import Cve, SourceHealth, SourceRecord
 
 FIXTURE = Path(__file__).parent / "fixtures" / "nvd_sample.json"
+TITLE_FIXTURE = Path(__file__).parent / "fixtures" / "title_cases.json"
 
 
 def _load_fixture() -> dict[str, Any]:
     return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        (case["description"], case["expected"])
+        for case in json.loads(TITLE_FIXTURE.read_text(encoding="utf-8"))
+    ],
+)
+def test_short_title_uses_fixture_examples(description: str, expected: str | None) -> None:
+    assert _title(description) == expected
+
+
+def test_short_title_truncates_at_word_boundary_without_open_parenthesis() -> None:
+    description = "A significant vulnerability affects the Example service (including all supported installations and configurations) and permits remote access."
+    title = _title(description)
+    assert title is not None and len(title) <= 120
+    assert title.endswith("…")
+    assert title.count("(") == title.count(")")
 
 
 def test_nvd_ingestion_paginates_and_maps_records_from_fixture(db_session: Session) -> None:
@@ -58,7 +78,7 @@ def test_nvd_ingestion_paginates_and_maps_records_from_fixture(db_session: Sessi
 
     cve = db_session.get(Cve, "CVE-2025-12345")
     assert cve is not None
-    assert cve.title == "Example software allows remote code execution"
+    assert cve.title == "Example software allows remote code execution."
     assert cve.cvss_score == Decimal("9.3")
     assert cve.cvss_version == "4.0"
     assert cve.severity == "critical"

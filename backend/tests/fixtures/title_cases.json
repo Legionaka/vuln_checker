@@ -1,0 +1,22 @@
+[
+  {
+    "name": "linux_kernel",
+    "description": "In the Linux kernel, the following vulnerability has been resolved:\nnet: fix a race in device shutdown\n\nThe device state is now checked before cleanup.",
+    "expected": "net: fix a race in device shutdown"
+  },
+  {
+    "name": "dell",
+    "description": "Dell SupportAssist OS Recovery contains an improper access control vulnerability. A local authenticated user may gain elevated privileges.",
+    "expected": "Dell SupportAssist OS Recovery contains an improper access control vulnerability."
+  },
+  {
+    "name": "one_line_nvd",
+    "description": "The Example product allows remote code execution.",
+    "expected": "The Example product allows remote code execution."
+  },
+  {
+    "name": "empty",
+    "description": "",
+    "expected": null
+  }
+]

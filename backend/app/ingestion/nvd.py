@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -216,10 +217,49 @@ def _description(raw_descriptions: Any) -> str | None:
 def _title(description: str | None) -> str | None:
     if not description:
         return None
-    first_sentence = description.split(". ", maxsplit=1)[0].strip()
-    if not first_sentence:
-        first_sentence = description.strip()
-    return first_sentence[:200]
+    text = description.strip()
+    text = re.sub(
+        r"^In the Linux kernel, the following vulnerability has been resolved:\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+    if not text:
+        return None
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    text = lines[0] if lines else text
+
+    end = len(text)
+    depth = 0
+    for index, character in enumerate(text):
+        if character == "(":
+            depth += 1
+        elif character == ")":
+            depth = max(0, depth - 1)
+        elif character in ".!?" and depth == 0 and index + 1 < len(text) and text[index + 1].isspace():
+            end = index + 1
+            break
+    title = text[:end].strip()
+    if len(title) <= 120:
+        return title or None
+
+    boundary = title.rfind(" ", 0, 120)
+    if boundary <= 0:
+        boundary = 119
+    shortened = title[:boundary].rstrip()
+    depth = 0
+    for character in shortened:
+        if character == "(":
+            depth += 1
+        elif character == ")":
+            depth = max(0, depth - 1)
+    if depth:
+        opening = shortened.rfind("(")
+        if opening >= 0:
+            shortened = shortened[:opening].rstrip()
+    if not shortened:
+        shortened = title[:117].rstrip()
+    return f"{shortened}…"
 
 
 def _cvss(raw_metrics: Any) -> dict[str, Any]:
