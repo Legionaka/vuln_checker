@@ -279,6 +279,7 @@ def list_cve_events(
             old_status=event.old_status,
             new_status=event.new_status,
             rule_id=event.rule_id,
+            rule_version=event.rule_version,
             evidence=[
                 f"source_record:{record['source_record_id']}"
                 for record in event.evidence
@@ -354,6 +355,7 @@ def get_cve(
     sources = [
         SourceSummary(
             name=health.display_name,
+            source_record_id=record.id,
             family=record.family,
             fetched_at=record.fetched_at,
             link=_source_link(record),
@@ -454,6 +456,7 @@ def list_cve_sources(
         items=[
             CveSourceItem(
                 name=health.display_name,
+                source_record_id=record.id,
                 family=record.family,
                 fetched_at=record.fetched_at,
                 link=_source_link(record),

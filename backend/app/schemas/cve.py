@@ -45,6 +45,7 @@ class SourceSummary(BaseModel):
     """Attribution and most recent fetch for a source linked to a CVE."""
 
     name: str
+    source_record_id: int
     family: str
     fetched_at: datetime
     link: str | None
@@ -105,6 +106,7 @@ class VerificationEventItem(BaseModel):
     old_status: Status | None
     new_status: Status
     rule_id: str
+    rule_version: str
     reason: Literal[
         "initial", "evidence_added", "evidence_changed", "evidence_withdrawn",
         "dispute_withdrawn", "rule_change",

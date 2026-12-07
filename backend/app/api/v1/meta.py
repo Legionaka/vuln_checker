@@ -145,6 +145,7 @@ def get_changelog(
                 "old_status": event.old_status,
                 "new_status": event.new_status,
                 "rule_id": event.rule_id,
+                "rule_version": event.rule_version,
                 "reason": event.reason,
                 "evidence": event.evidence,
                 "confidence": event.confidence,

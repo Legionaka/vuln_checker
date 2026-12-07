@@ -8,6 +8,7 @@ import EvidencePanel from "@/components/EvidencePanel";
 import KevChip from "@/components/KevChip";
 import SeverityScore from "@/components/SeverityScore";
 import VerificationBadge from "@/components/VerificationBadge";
+import { formatUtcDate } from "@/lib/dates";
 
 function field(value: unknown): string {
   return typeof value === "string" ? value : "Not specified";
@@ -18,6 +19,17 @@ function displayRecord(record: Record<string, unknown>): string {
   const product = field(record.product ?? record.package);
   const ecosystem = typeof record.ecosystem === "string" ? ` (${record.ecosystem})` : "";
   return `${vendor === "Not specified" ? "" : `${vendor} · `}${product}${ecosystem}`;
+}
+
+export function fixedVersionLabel(item: Record<string, unknown>): { label: string; url: string | null } {
+  const version = field(item.version ?? item.commit ?? item.identifier);
+  const packageName = field(item.package ?? item.product);
+  const source = typeof item.source === "string" ? item.source.toUpperCase() : "ADVISORY";
+  const url = typeof item.url === "string" ? item.url : null;
+  if (/^[0-9a-f]{40}$/i.test(version)) {
+    return { label: `Fixed in commit ${version.slice(0, 7)} (${source})`, url };
+  }
+  return { label: packageName === "Not specified" ? version : `${packageName}, ${version}`, url };
 }
 
 export default function CvePage({ params }: { params: Promise<{ id: string }> }) {
@@ -65,7 +77,7 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
           <section className="detail-section">
             <h2>Affected products</h2>
             {cve.affected.length ? (
-              <ul className="detail-list">{cve.affected.map((product, index) => (
+              <ul className="detail-list">{(cve.affected.some((item) => [item.vendor, item.product, item.package].some((value) => typeof value === "string" && value !== "Not specified")) ? cve.affected.filter((item) => ![item.vendor, item.product, item.package].every((value) => value === undefined || value === null || value === "Not specified")) : cve.affected).map((product, index) => (
                 <li key={`${displayRecord(product)}-${index}`}>
                   <strong>{displayRecord(product)}</strong>
                   <span>Versions: {Array.isArray(product.versions) ? product.versions.join(", ") || "Not specified" : typeof product.version === "string" ? product.version : "Not specified"}</span>
@@ -76,7 +88,10 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
           <section className="detail-section">
             <h2>Fixed versions</h2>
             {cve.fixed_versions.length ? (
-              <ul className="detail-list">{cve.fixed_versions.map((version, index) => <li key={index}>{JSON.stringify(version)}</li>)}</ul>
+              <ul className="detail-list">{Array.from(new Map(cve.fixed_versions.map((version) => {
+                const display = fixedVersionLabel(version);
+                return [display.label, display];
+              })).values()).map((version) => <li key={version.label}>{version.url ? <a href={version.url} rel="noreferrer" target="_blank">{version.label}</a> : version.label}</li>)}</ul>
             ) : <p>No fixed version is recorded by current advisories.</p>}
           </section>
           <section className="detail-section">
@@ -97,7 +112,7 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
             {cve.sources.length ? (
               <ul className="source-list">{cve.sources.map((source) => (
                 <li key={`${source.name}-${source.family}`}>
-                  <div><strong>{source.name}</strong><span>{source.family} · fetched {new Date(source.fetched_at).toLocaleString()}</span></div>
+                  <div><strong>{source.name}</strong><span>{source.family} · fetched {formatUtcDate(source.fetched_at)}</span></div>
                   {source.attribution && <p>{source.attribution}</p>}
                   {source.link && <a href={source.link} rel="noreferrer" target="_blank">View source record</a>}
                 </li>
@@ -109,7 +124,7 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
             {cve.links.length ? <ul className="reference-list">{cve.links.map((link) => <li key={link.url}><a href={link.url} rel="noreferrer" target="_blank">{link.label || link.url}</a></li>)}</ul> : <p>No references supplied.</p>}
           </section>
         </div>
-        <EvidencePanel rule={cve.rule} events={events} />
+        <EvidencePanel rule={cve.rule} events={events} sources={cve.sources} />
       </div>
     </main>
   );

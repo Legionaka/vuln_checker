@@ -223,6 +223,7 @@ def test_detail_and_events_show_attribution_and_audit_trail(
         source for source in detail_body["sources"] if source["family"] == "cve-record"
     )
     assert nvd_source["name"] == "NVD"
+    assert nvd_source["source_record_id"] == record.id
     assert nvd_source["link"].endswith("CVE-2026-32111")
     assert detail_body["rule"]["rule_id"] == "r2_two_sources"
     assert detail_body["advisories"][0]["external_id"] == "GHSA-test-1234"
@@ -233,6 +234,7 @@ def test_detail_and_events_show_attribution_and_audit_trail(
     assert events.status_code == 200
     assert events.json()["items"][0]["evidence"] == [f"source_record:{record.id}"]
     assert events.json()["items"][0]["reason"] == "evidence_added"
+    assert events.json()["items"][0]["rule_version"] == "1"
 
     sources = api_client.get(f"/api/v1/cves/{cve.id}/sources")
     assert sources.status_code == 200

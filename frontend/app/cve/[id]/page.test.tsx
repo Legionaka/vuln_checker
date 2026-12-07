@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import CvePage from "./page";
+import { fixedVersionLabel } from "./page";
 import { getCve, getCveEvents } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({ getCve: vi.fn(), getCveEvents: vi.fn() }));
@@ -76,5 +77,15 @@ describe("CVE detail pending-data fallbacks", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("CVE API unavailable");
     screen.getByRole("button", { name: "Try again" }).click();
     expect(await screen.findByRole("heading", { name: "CVE-2026-90002 (details pending)" })).toBeInTheDocument();
+  });
+});
+
+describe("fixed version labels", () => {
+  it("formats package versions and short commit hashes", () => {
+    expect(fixedVersionLabel({ package: "example", version: "2.4.1" }).label).toBe("example, 2.4.1");
+    expect(fixedVersionLabel({ version: "91a5c01bb8e909ef32a164e894bf8d31cb8c703a", source: "osv", url: "https://example.invalid/commit" })).toEqual({
+      label: "Fixed in commit 91a5c01 (OSV)",
+      url: "https://example.invalid/commit",
+    });
   });
 });

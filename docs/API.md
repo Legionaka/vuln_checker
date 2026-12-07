@@ -52,7 +52,7 @@ Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patch
 
 ### `GET /cves/{id}`
 
-Adds `affected` (products and versions), `fixed_versions`, active normalized `advisories` (including source, advisory ID, aliases, affected and fixed versions, attribution and licence), `sources` (each includes its source `family`), `rule` (the rule that set the status, with a one-sentence explanation) and `links`. The `summary` description is present in both feed and detail responses.
+Adds `affected` (products and versions), `fixed_versions`, active normalized `advisories` (including source, advisory ID, aliases, affected and fixed versions, attribution and licence), `sources` (each includes its source `family`, opaque `source_record_id`, fetched time, link and attribution), `rule` (the rule that set the status, with a one-sentence explanation) and `links`. The `summary` description is present in both feed and detail responses. The source record ID is included so clients can resolve event evidence references without exposing internal IDs in user-facing text.
 
 ### `GET /cves/{id}/events`
 
@@ -65,6 +65,7 @@ The verification trail, newest first.
       "old_status": "unverified",
       "new_status": "corroborated",
       "rule_id": "r2_two_sources",
+      "rule_version": "1",
       "reason": "evidence_added",
       "evidence": ["source_record:8841", "source_record:8852"],
       "confidence": 72,
@@ -74,7 +75,7 @@ The verification trail, newest first.
 }
 ```
 
-`reason` is one of `initial`, `evidence_added`, `evidence_changed`, `evidence_withdrawn`, `dispute_withdrawn`, or `rule_change`; it is `null` for events written before the reason field was added. Downgrades appear in this same newest-first trail.
+`reason` is one of `initial`, `evidence_added`, `evidence_changed`, `evidence_withdrawn`, `dispute_withdrawn`, or `rule_change`; it is `null` for events written before the reason field was added. `rule_version` identifies the verification rule set used for this evaluation. Evidence references retain opaque source record IDs for client-side resolution. Downgrades appear in this same newest-first trail.
 
 ### `GET /cves/{id}/sources`
 

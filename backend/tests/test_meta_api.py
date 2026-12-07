@@ -70,3 +70,4 @@ def test_changelog_has_descending_id_cursor(db_session: Session) -> None:
     assert first["items"][0]["id"] > first["items"][1]["id"]
     assert len(second["items"]) == 1
     assert second["items"][0]["reason"] == "initial"
+    assert second["items"][0]["rule_version"] == "1"

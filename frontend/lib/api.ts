@@ -33,6 +33,7 @@ export type CveDetail = CveFeedItem & {
   }>;
   sources: Array<{
     name: string;
+    source_record_id: number;
     family: string;
     fetched_at: string;
     link: string | null;
@@ -45,6 +46,7 @@ export type VerificationEvent = {
   old_status: CveFeedItem["status"] | null;
   new_status: CveFeedItem["status"];
   rule_id: string;
+  rule_version: string;
   reason: "initial" | "evidence_added" | "evidence_changed" | "evidence_withdrawn" | "dispute_withdrawn" | "rule_change" | null;
   evidence: string[];
   confidence: number;
