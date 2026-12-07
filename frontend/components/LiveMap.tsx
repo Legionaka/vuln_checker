@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { COUNTRY_CENTROIDS } from "@/lib/countryCentroids";
 import { buildLandPath } from "@/lib/landMask";
+import { formatUtcDate } from "@/lib/dates";
 
 type Props = { initialData: LiveBundle };
 
@@ -249,7 +250,7 @@ export default function LiveMap({ initialData }: Props) {
                   <ul className="country-signals">
                     {detail.signals.map((signal) => (
                       <li key={signal.id}>
-                        <span>{ageLabel(signal.age_seconds)}</span>
+                        <time dateTime={signal.observed_at}>{formatUtcDate(signal.observed_at)}</time>
                         <span>{signal.title}</span>
                         <span>{signal.source_name}</span>
                         {signal.cve_id ? <Link href={`/cve/${encodeURIComponent(signal.cve_id)}`}>{signal.cve_id}</Link> : <span>No CVE linked</span>}
@@ -319,7 +320,7 @@ export default function LiveMap({ initialData }: Props) {
           <ul className="signal-list">
             {data.signals.map((signal) => (
               <li key={signal.id}>
-                <time dateTime={signal.observed_at}>{ageLabel(signal.age_seconds)}</time>
+                <time dateTime={signal.observed_at}>{formatUtcDate(signal.observed_at)}</time>
                 <span>{signal.title}</span>
                 <span>{signal.target_country ? countryLabel(signal.target_country) : "Location not provided"}</span>
                 <span>{signal.source_name}</span>

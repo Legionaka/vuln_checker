@@ -3,10 +3,7 @@
 import { useEffect, useState } from "react";
 import { getSources } from "@/lib/api";
 import type { SourceHealthItem } from "@/lib/api";
-
-function formatDate(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : "Not available";
-}
+import { formatUtcDate } from "@/lib/dates";
 
 function stateMarker(source: SourceHealthItem): string {
   if (source.state_label === "Not checked yet") return "— Not checked yet";
@@ -54,9 +51,9 @@ export default function SourcesPage() {
                 <span className="source-state">{stateMarker(source)}</span>
               </div>
               <dl className="source-times">
-                <div><dt>Last checked</dt><dd>{formatDate(source.last_attempt_at)}</dd></div>
-                <div><dt>Last successful fetch</dt><dd>{formatDate(source.last_success_at)}</dd></div>
-                <div><dt>Data published</dt><dd>{formatDate(source.data_published_at)}</dd></div>
+                <div><dt>Last checked</dt><dd>{formatUtcDate(source.last_attempt_at)}</dd></div>
+                <div><dt>Last successful fetch</dt><dd>{formatUtcDate(source.last_success_at)}</dd></div>
+                <div><dt>Data published</dt><dd>{formatUtcDate(source.data_published_at)}</dd></div>
               </dl>
               {source.last_error && <p className="source-error">Latest check: {source.last_error}</p>}
               {source.attribution && <p className="source-attribution">{source.attribution}</p>}

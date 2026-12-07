@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ChangelogEvent } from "@/lib/api";
 import { getChangelog } from "@/lib/api";
+import { formatUtcDate } from "@/lib/dates";
 
 const STATUS_LABELS: Record<string, string> = {
   unverified: "Unverified",
@@ -80,7 +81,7 @@ export default function ChangelogPage() {
           <ol className="changelog-list" aria-label="Status changes">
             {events.map((event) => (
               <li className="changelog-entry" key={event.id}>
-                <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+                <time dateTime={event.created_at}>{formatUtcDate(event.created_at)}</time>
                 <div>
                   <p className="changelog-sentence">{eventSentence(event)}</p>
                   <p className="changelog-meta">

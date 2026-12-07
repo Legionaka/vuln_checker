@@ -4,10 +4,7 @@ import KevChip from "@/components/KevChip";
 import SeverityScore from "@/components/SeverityScore";
 import VerificationBadge from "@/components/VerificationBadge";
 import React from "react";
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
-}
+import { formatUtcDate } from "@/lib/dates";
 
 export default function FeedRow({ item }: { item: CveFeedItem }) {
   const title = item.title ?? `${item.id} (details pending)`;
@@ -22,7 +19,7 @@ export default function FeedRow({ item }: { item: CveFeedItem }) {
         <span className="feed-title">{title}</span>
         {excerpt && <span className="feed-summary" title={excerpt}>{excerpt}</span>}
         <span className="feed-meta">
-          Updated {formatDate(item.updated_at)} · {item.source_family_count === 1 ? "Reported by one source so far." : `${item.source_count} sources`}
+          Updated {formatUtcDate(item.updated_at)} · {item.source_family_count === 1 ? "Reported by one source so far." : `${item.source_count} sources`}
         </span>
       </span>
       <span className="feed-verification">
