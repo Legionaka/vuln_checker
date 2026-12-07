@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://vulnwatch:vulnwatch@localhost:5432/vulnwatch"
     redis_url: str = "redis://localhost:6379/0"
     frontend_origin: str = "http://localhost:3000"
+    live_demo: bool = False
     nvd_api_key: str | None = None
     github_token: str | None = None
     osv_modified_id_url: str = "https://storage.googleapis.com/osv-vulnerabilities/modified_id.csv"

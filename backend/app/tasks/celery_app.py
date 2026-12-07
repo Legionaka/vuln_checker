@@ -7,7 +7,7 @@ from app.core.config import get_settings
 settings = get_settings()
 celery_app = Celery("vulnwatch", broker=settings.redis_url, backend=settings.redis_url)
 celery_app.conf.update(
-    imports=("app.tasks.ingest", "app.tasks.live_retention"),
+    imports=("app.tasks.ingest", "app.tasks.live_retention", "app.tasks.live_demo"),
     timezone="UTC",
     task_routes={
         "vulnwatch.ingest_nvd": {"queue": "nvd", "priority": 0},
@@ -45,6 +45,10 @@ celery_app.conf.update(
         "prune-live-data-daily": {
             "task": "vulnwatch.prune_live_data",
             "schedule": 24 * 60 * 60,
+        },
+        "write-live-demo-every-thirty-seconds": {
+            "task": "vulnwatch.write_live_demo",
+            "schedule": 30,
         },
     },
 )

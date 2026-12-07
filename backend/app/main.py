@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import logging
+from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -8,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
+from starlette.responses import Response
 
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
@@ -25,6 +27,17 @@ app.add_middleware(
 )
 app.add_middleware(RequestIdMiddleware)
 app.include_router(v1_router, prefix="/api/v1")
+
+
+@app.middleware("http")
+async def demo_mode_label(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Mark every HTTP response while the explicitly configured demo is active."""
+    response = await call_next(request)
+    if settings.live_demo:
+        response.headers["X-Data-Mode"] = "Demo data"
+    return response
 
 
 @app.exception_handler(RequestValidationError)

@@ -1,4 +1,4 @@
-.PHONY: up down migrate test lint seed ingest-live-smoke enrich-kev reverify-all verify-consistency
+.PHONY: up down migrate test lint seed ingest-live-smoke enrich-kev reverify-all verify-consistency live-demo-on live-demo-off
 
 up:
 	docker compose up --build -d
@@ -30,3 +30,13 @@ reverify-all:
 
 verify-consistency:
 	docker compose exec api python -m app.tasks.verify_consistency
+
+live-demo-on:
+	docker compose run --rm --no-deps -T -v .:/workspace -w /workspace api python scripts/toggle_live_demo.py true
+	docker compose up -d --force-recreate api worker beat frontend
+	docker compose exec -T api python -m app.tasks.live_demo --write
+
+live-demo-off:
+	docker compose run --rm --no-deps -T -v .:/workspace -w /workspace api python scripts/toggle_live_demo.py false
+	docker compose run --rm api python -m app.tasks.live_demo --clear
+	docker compose up -d --force-recreate api worker beat frontend

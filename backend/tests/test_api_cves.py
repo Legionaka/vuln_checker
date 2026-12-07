@@ -289,6 +289,18 @@ def test_frontend_origin_can_read_public_api(api_client: TestClient) -> None:
     assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:3000"
 
 
+def test_every_api_response_is_labelled_when_demo_mode_is_enabled(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API explicitly labels demo responses without changing normal response schemas."""
+    import app.main as main_module
+    from app.core.config import Settings
+
+    monkeypatch.setattr(main_module, "settings", Settings(live_demo=True))
+    response = api_client.get("/api/v1/cves")
+    assert response.headers["X-Data-Mode"] == "Demo data"
+
+
 def test_public_cve_api_enforces_120_requests_per_minute(
     api_client: TestClient,
     db_session: Session,

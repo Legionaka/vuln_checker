@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("up", "down", "migrate", "test", "lint", "seed", "status", "logs", "enrich-kev", "reverify-all", "verify-consistency")]
+    [ValidateSet("up", "down", "migrate", "test", "lint", "seed", "status", "logs", "enrich-kev", "reverify-all", "verify-consistency", "live-demo-on", "live-demo-off")]
     [string]$Task = "up",
     [switch]$AllowFixtureSeed
 )
@@ -14,6 +14,33 @@ function Invoke-Compose {
     if ($LASTEXITCODE -ne 0) {
         throw "docker compose $($Arguments -join ' ') failed with exit code $LASTEXITCODE."
     }
+}
+
+function Set-LiveDemo {
+    param([Parameter(Mandatory = $true)][bool]$Enabled)
+
+    $envPath = Join-Path $PSScriptRoot ".env"
+    $examplePath = Join-Path $PSScriptRoot ".env.example"
+    if (-not (Test-Path -LiteralPath $envPath)) {
+        Copy-Item -LiteralPath $examplePath -Destination $envPath
+    }
+
+    $value = if ($Enabled) { "true" } else { "false" }
+    $updated = [System.Collections.Generic.List[string]]::new()
+    $found = $false
+    foreach ($line in [System.IO.File]::ReadAllLines($envPath)) {
+        if ($line.StartsWith("LIVE_DEMO=")) {
+            $updated.Add("LIVE_DEMO=$value")
+            $found = $true
+        } else {
+            $updated.Add($line)
+        }
+    }
+    if (-not $found) { $updated.Add("LIVE_DEMO=$value") }
+    $encoding = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllLines($envPath, $updated, $encoding)
+    $mode = if ($Enabled) { "enabled" } else { "disabled" }
+    Write-Output "LIVE_DEMO $mode; .env values were not displayed."
 }
 
 switch ($Task) {
@@ -36,4 +63,14 @@ switch ($Task) {
     "enrich-kev" { Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.tasks.enrich_kev") }
     "reverify-all" { Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.tasks.reverify_all", "--batch-size", "500") }
     "verify-consistency" { Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.tasks.verify_consistency") }
+    "live-demo-on" {
+        Set-LiveDemo -Enabled $true
+        Invoke-Compose @("up", "-d", "--force-recreate", "api", "worker", "beat", "frontend")
+        Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.tasks.live_demo", "--write")
+    }
+    "live-demo-off" {
+        Set-LiveDemo -Enabled $false
+        Invoke-Compose @("run", "--rm", "api", "python", "-m", "app.tasks.live_demo", "--clear")
+        Invoke-Compose @("up", "-d", "--force-recreate", "api", "worker", "beat", "frontend")
+    }
 }
