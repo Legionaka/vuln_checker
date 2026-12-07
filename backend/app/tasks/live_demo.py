@@ -30,6 +30,8 @@ def write_demo_data(session: Session, now: datetime | None = None) -> tuple[int,
     signal_bucket = observed.replace(
         second=0 if observed.second < 30 else 30, microsecond=0
     )
+    phase = (int(signal_bucket.timestamp()) // 30) % 4
+    traffic_scale = (0.92, 0.97, 1.03, 1.08)[phase]
     source_rows = [
         {
             "source": source,
@@ -84,7 +86,7 @@ def write_demo_data(session: Session, now: datetime | None = None) -> tuple[int,
             "target_country": country,
             "bucket_start": bucket,
             "bucket_seconds": 900,
-            "value": value,
+            "value": round(value * traffic_scale, 2),
             "unit": "share_percent",
             "observed_at": observed,
             "fetched_at": observed,
@@ -124,22 +126,24 @@ def write_demo_data(session: Session, now: datetime | None = None) -> tuple[int,
         for source, key, kind, title, country, age in (
             (
                 "demo_radar", "traffic-us", "traffic_change",
-                "Application-layer traffic toward the United States reached 27 percent "
-                "of observed traffic.",
-                "US", 25,
+                f"Application-layer traffic toward the United States reached "
+                f"{27 * traffic_scale:.1f} percent of observed traffic.",
+                "US", 25 + phase * 8,
             ),
             (
                 "demo_signals", "malware-de", "malware_indicator",
-                "A simulated malware distribution indicator was reported toward Germany.", "DE", 95,
+                f"A simulated malware distribution indicator was reported toward Germany "
+                f"{phase + 1} times in the observation window.", "DE", 95 + phase * 11,
             ),
             (
                 "demo_signals", "c2-za", "c2_indicator",
-                "Simulated command-and-control activity was reported toward South Africa.",
-                "ZA", 210,
+                f"Simulated command-and-control activity was reported toward South Africa "
+                f"{phase + 2} times in the observation window.", "ZA", 210 + phase * 13,
             ),
             (
                 "demo_signals", "scanner-jp", "scanner_activity",
-                "Simulated scanner activity was observed toward Japan.", "JP", 340,
+                f"Simulated scanner activity was observed toward Japan over "
+                f"{15 + phase * 5} minutes.", "JP", 340 + phase * 17,
             ),
         )
     ]

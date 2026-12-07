@@ -1,6 +1,6 @@
 """Tests for synthetic live demo data and idempotent retries."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -24,8 +24,31 @@ def test_demo_writer_is_idempotent_and_labels_the_sources(db_session: Session) -
         .where(SourceHealth.attribution_text == "Simulated data for demonstration")
     ) == 2
 
+    first_observation = db_session.scalar(
+        select(AttackObservation.value).where(
+            AttackObservation.target_country == "US",
+            AttackObservation.attack_type == "application_layer",
+        )
+    )
+    first_traffic_title = db_session.scalar(
+        select(LiveSignal.title).where(LiveSignal.source == "demo_radar")
+    )
+    assert write_demo_data(db_session, now + timedelta(seconds=30)) == (10, 4)
+    assert db_session.scalar(select(func.count()).select_from(LiveSignal)) == 8
+    second_observation = db_session.scalar(
+        select(AttackObservation.value).where(
+            AttackObservation.target_country == "US",
+            AttackObservation.attack_type == "application_layer",
+        )
+    )
+    second_traffic_title = db_session.scalar(
+        select(LiveSignal.title).where(LiveSignal.source == "demo_radar").order_by(LiveSignal.id.desc())
+    )
+    assert first_observation != second_observation
+    assert first_traffic_title != second_traffic_title
+
     observation_count, signal_count = clear_demo_data(db_session)
-    assert (observation_count, signal_count) == (10, 4)
+    assert (observation_count, signal_count) == (10, 8)
     assert db_session.scalar(select(func.count()).select_from(AttackObservation)) == 0
     assert db_session.scalar(select(func.count()).select_from(LiveSignal)) == 0
 

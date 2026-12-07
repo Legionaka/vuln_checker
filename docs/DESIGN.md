@@ -334,11 +334,11 @@ The timeline inside the evidence panel is a true sequence (events in time order)
 │  Live threats                                                   (display-lg, left)            │
 │  Attacks observed by public sensor networks, with the source and age of every signal.         │
 │  ┌ map-panel (dark, dot-matrix) ──────────────────────┐  ┌ feed status (surface-soft) ──────┐ │
-│  │ Observed attacks            ● Live, updated 3s ago │  │ ● Cloudflare Radar  Live, 12s    │ │
+│  │ Observed attacks       Observation window [1h]   │  │ ● Cloudflare Radar  Live, 12s    │ │
 │  │  light points sized by volume, fading with age     │  │ ● abuse.ch          Delayed, 14m │ │
 │  └────────────────────────────────────────────────────┘  │ Most observed targets (bars)     │ │
 │  Latest signals (list of signal-rows)                    └──────────────────────────────────┘ │
-│  time | type | target country | source | linked CVE (or "No CVE linked")                       │
+│  description | target country · source · age                                                     │
 └────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -349,10 +349,11 @@ Signals that mention a CVE link to that CVE page, so the live view and the verif
 - **Geometry:** land is a dot-matrix mask generated once from Natural Earth 110m land data on a 2 degree grid and drawn as a single SVG path in `#545454`. Regenerate it with the same script rather than redrawing by hand.
 - **Points:** one per country, not one per event. Radius grows with the highest mean percentage share across the attack layers (capped). Opacity falls with the age of the latest observation (floor 35%). Points are light grey (`#cfcfcf`).
 - **Selecting:** click, tap, or Enter or Space on a focused point opens the details panel under the map. The selected point gets a light ring. Selecting it again, the Close button, or Escape dismisses the panel.
-- **Details panel:** country name, mean percentage share, most observed type, a per-type percentage breakdown, the five latest signals (age, type, source, linked CVE) and the location caveat. It updates in place without moving focus.
+- **Details panel:** country name, mean percentage share, most observed type, a per-type percentage breakdown, the five latest signals (time, type, source, optional linked CVE) and the location caveat. It updates in place without moving focus.
 - **Empty state:** "Select a point on the map to see its signals."
-- **Legend:** for Radar percentage data: "Larger points mean a bigger share of observed attack traffic toward that country. Brighter points were observed more recently." Values are relative shares, not attack counts.
-- **Accessibility:** points are `role="button"` with labels such as "Germany, 18 percent of observed attack traffic. Open details." The hit area is 22 SVG units so it stays tappable when the map scales down on phones. Focus shows the ring. Links inside the panel use `#fafafa` and are underlined.
+- **Legend:** "Point size shows each country's share of observed attack traffic in the selected window. Brighter points were observed more recently." Values are relative shares, not attack counts.
+- **Observation window:** the select sits in the map panel header beside its live timestamp.
+- **Accessibility:** points are `role="button"` with labels such as "Germany, 18 percent of observed attack traffic. Open details." The transparent hit circle has a 30 SVG-unit radius; at the 375px layout width it remains at least 24 CSS pixels across. Focus shows the ring. Links inside the panel use `#fafafa` and are underlined.
 
 ## Components
 

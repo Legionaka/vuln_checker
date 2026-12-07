@@ -64,7 +64,8 @@
 - Every signal shows its age and source.
 
 **US-12 Connect attacks to CVEs** As an analyst, I want signals that mention a CVE to link to it, so that I can move from activity to verification.
-- Signals with a CVE show a link; others show "No CVE linked".
+- Signals show a CVE link only when one is available; signals without a CVE do not display a placeholder link or label.
+- Each signal row keeps its description first, followed by the target country, source and age.
 
 ## Watchlists and alerts (Phase 2)
 

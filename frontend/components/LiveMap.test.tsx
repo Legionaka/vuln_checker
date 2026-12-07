@@ -74,12 +74,14 @@ describe("LiveMap", () => {
     render(<LiveMap initialData={fixture} />);
 
     expect(screen.getByText(/Demo data/)).toBeInTheDocument();
-    expect(screen.getByText(/Larger points mean a bigger share/)).toBeInTheDocument();
+    expect(screen.getByText(/Point size shows each country's share/)).toBeInTheDocument();
     expect(screen.getByText("Not checked yet")).toBeInTheDocument();
+    expect(screen.getByLabelText("Observation window")).toBeInTheDocument();
     expect(screen.queryByText("Not checked yet, Not checked yet")).not.toBeInTheDocument();
     const germany = screen.getByRole("button", {
       name: "Germany, 18.0 percent of observed attack traffic. Open details.",
     });
+    expect(germany.querySelector(".point-hit")).toHaveAttribute("r", "30");
     fireEvent.click(germany);
     expect(await screen.findByRole("heading", { name: "Germany" })).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
@@ -93,5 +95,19 @@ describe("LiveMap", () => {
     );
     expect(screen.getAllByText("No data for this window.").length).toBeGreaterThan(0);
     expect(container.querySelectorAll(".map-point")).toHaveLength(0);
+  });
+
+  it("does not render missing-CVE placeholders or link demo references", () => {
+    const signal = {
+      id: 42, title: "Simulated observation toward Germany", signal_type: "scanner_activity",
+      target_country: "DE", cve_id: null, reference_url: "https://example.invalid/demo-reference",
+      source: "demo_signals", source_name: "Demo Signals", attribution: "Simulated data for demonstration",
+      observed_at: "2026-12-07T12:00:00Z", age_seconds: 12,
+    };
+    render(<LiveMap initialData={{ ...fixture, signals: [signal] }} />);
+    expect(screen.queryByText("No CVE linked")).not.toBeInTheDocument();
+    expect(screen.getByText(/Simulated reference/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Source entry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Simulated data for demonstration" })).not.toBeInTheDocument();
   });
 });

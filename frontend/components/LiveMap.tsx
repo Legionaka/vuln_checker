@@ -42,7 +42,7 @@ function countryLabel(code: string): string {
 
 function sourceHome(source: string): string | null {
   if (source.includes("radar")) return "https://radar.cloudflare.com/";
-  if (source.includes("abusech") || source.includes("demo_signals")) {
+  if (source.includes("abusech")) {
     return "https://abuse.ch/";
   }
   return null;
@@ -143,6 +143,7 @@ export default function LiveMap({ initialData }: Props) {
   const latestAge = data.hotspots.length
     ? Math.min(...data.hotspots.map((item) => Math.max(0, Math.floor((Date.now() - Date.parse(item.latest_at)) / 1000))))
     : null;
+  const latestObservation = data.hotspots.map((item) => item.latest_at).sort().at(-1) ?? null;
   const targets = [...data.hotspots].sort((a, b) => b.value - a.value).slice(0, 5);
   const unmappedCountries = data.hotspots.filter(
     (hotspot) => !COUNTRY_CENTROIDS[hotspot.country],
@@ -164,7 +165,17 @@ export default function LiveMap({ initialData }: Props) {
         <section className="live-map-panel" aria-labelledby="map-heading">
           <div className="live-map-heading">
             <h2 id="map-heading">Observed attacks</h2>
-            <span className="live-chip"><span aria-hidden="true">●</span> Live, updated {ageLabel(latestAge)}</span>
+            <div className="live-map-tools">
+              <span className="live-chip"><span aria-hidden="true">●</span> Live{latestObservation ? ` · Updated ${formatUtcDate(latestObservation)}` : ` · ${ageLabel(latestAge)}`}</span>
+              <label className="window-control">
+                Observation window
+                <select value={timeWindow} onChange={(event) => setTimeWindow(event.target.value)}>
+                  <option value="15m">Last 15 minutes</option>
+                  <option value="1h">Last hour</option>
+                  <option value="24h">Last 24 hours</option>
+                </select>
+              </label>
+            </div>
           </div>
           <svg
             className="world-map"
@@ -203,7 +214,7 @@ export default function LiveMap({ initialData }: Props) {
                       }
                     }}
                   >
-                    <circle className="point-hit" r={22} />
+                    <circle className="point-hit" r={30} />
                     <circle className="point-ring" r={15} opacity={selected === hotspot.country ? 1 : 0} />
                     <circle className="point-dot" r={radius} opacity={opacity} />
                     <title>{`${name}: ${spokenValue}`}</title>
@@ -218,9 +229,7 @@ export default function LiveMap({ initialData }: Props) {
               Their source values remain in the API and signal list.
             </p>
           )}
-          <p className="map-legend">
-            {data.legend || "Larger points mean a bigger share of observed attack traffic toward that country. Brighter points were observed more recently."}
-          </p>
+          <p className="map-legend">Point size shows each country&apos;s share of observed attack traffic in the selected window. Brighter points were observed more recently.</p>
           <section className="map-details" aria-live="polite" aria-label="Selected country details">
             {!selected ? (
               <p className="map-hint">Select a point on the map to see its observations and signals.</p>
@@ -253,7 +262,7 @@ export default function LiveMap({ initialData }: Props) {
                         <time dateTime={signal.observed_at}>{formatUtcDate(signal.observed_at)}</time>
                         <span>{signal.title}</span>
                         <span>{signal.source_name}</span>
-                        {signal.cve_id ? <Link href={`/cve/${encodeURIComponent(signal.cve_id)}`}>{signal.cve_id}</Link> : <span>No CVE linked</span>}
+                        {signal.cve_id && <Link href={`/cve/${encodeURIComponent(signal.cve_id)}`}>{signal.cve_id}</Link>}
                       </li>
                     ))}
                   </ul>
@@ -275,7 +284,7 @@ export default function LiveMap({ initialData }: Props) {
                     <span className="source-age">{sourceStatus(source)}</span>
                     {source.attribution && (
                       <span className="source-credit">
-                        {sourceHome(source.source)
+                        {source.source.startsWith("demo_") ? source.attribution : sourceHome(source.source)
                           ? <a href={sourceHome(source.source) ?? undefined} target="_blank" rel="noreferrer">{source.attribution}</a>
                           : source.attribution}
                       </span>
@@ -300,14 +309,6 @@ export default function LiveMap({ initialData }: Props) {
               </ol>
             ) : <p>No data for this window.</p>}
           </section>
-          <label className="window-control">
-            Observation window
-            <select value={timeWindow} onChange={(event) => setTimeWindow(event.target.value)}>
-              <option value="15m">Last 15 minutes</option>
-              <option value="1h">Last hour</option>
-              <option value="24h">Last 24 hours</option>
-            </select>
-          </label>
         </div>
       </div>
       <section className="latest-signals" aria-labelledby="signals-heading">
@@ -320,19 +321,31 @@ export default function LiveMap({ initialData }: Props) {
           <ul className="signal-list">
             {data.signals.map((signal) => (
               <li key={signal.id}>
-                <time dateTime={signal.observed_at}>{formatUtcDate(signal.observed_at)}</time>
-                <span>{signal.title}</span>
-                <span>{signal.target_country ? countryLabel(signal.target_country) : "Location not provided"}</span>
-                <span>{signal.source_name}</span>
-                {signal.attribution && (
-                  <span>
-                    {sourceHome(signal.source)
-                      ? <a href={sourceHome(signal.source) ?? undefined} target="_blank" rel="noreferrer">{signal.attribution}</a>
-                      : signal.attribution}
-                  </span>
+                <div className="signal-description">
+                  <span>{signal.title}</span>
+                  {signal.cve_id && <Link href={`/cve/${encodeURIComponent(signal.cve_id)}`}>{signal.cve_id}</Link>}
+                </div>
+                <div className="signal-meta">
+                  <span>{signal.target_country ? countryLabel(signal.target_country) : "Location not provided"}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>{signal.source_name}</span>
+                  <span aria-hidden="true"> · </span>
+                  <time dateTime={signal.observed_at} title={formatUtcDate(signal.observed_at)}>{ageLabel(signal.age_seconds)}</time>
+                </div>
+                {(signal.attribution || signal.reference_url) && (
+                  <div className="signal-credit">
+                    {signal.source.startsWith("demo_") ? (
+                      <span>{signal.attribution || "Simulated data for demonstration"}{signal.reference_url ? " · Simulated reference" : ""}</span>
+                    ) : (
+                      <>
+                        {signal.attribution && (sourceHome(signal.source)
+                          ? <a href={sourceHome(signal.source) ?? undefined} target="_blank" rel="noreferrer">{signal.attribution}</a>
+                          : <span>{signal.attribution}</span>)}
+                        {signal.reference_url && <a href={signal.reference_url} target="_blank" rel="noreferrer">Source entry</a>}
+                      </>
+                    )}
+                  </div>
                 )}
-                {signal.cve_id ? <Link href={`/cve/${encodeURIComponent(signal.cve_id)}`}>{signal.cve_id}</Link> : <span>No CVE linked</span>}
-                {signal.reference_url && <a href={signal.reference_url} target="_blank" rel="noreferrer">Source entry</a>}
               </li>
             ))}
           </ul>
