@@ -124,6 +124,9 @@ button { color: inherit; }
 .changelog-sentence { margin: 0; color: var(--color-ink); font: var(--type-title-sm); }
 .changelog-meta { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin: var(--space-xs) 0 0; color: var(--color-muted); font: var(--type-body-sm); }
 .changelog-meta a { color: var(--color-ink); }
+.changelog-details { margin-top: var(--space-xs); color: var(--color-muted); font: var(--type-caption); }
+.changelog-details summary { width: max-content; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.changelog-details p { margin: var(--space-xs) 0 0; overflow-wrap: anywhere; }
 .feed-page { padding: 54px 0 72px; }
 .feed-intro { max-width: 900px; margin-bottom: 36px; }
 h1, h2, h3, p { margin-top: 0; }

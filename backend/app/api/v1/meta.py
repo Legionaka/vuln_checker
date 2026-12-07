@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import Date, cast, func, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -106,7 +106,9 @@ def get_changelog(
 ) -> dict[str, object]:
     """Return newest status changes, with a descending ID cursor."""
 
-    statement = select(VerificationEvent)
+    statement = select(VerificationEvent).where(
+        or_(VerificationEvent.reason.is_(None), VerificationEvent.reason != "rule_change")
+    )
     if cursor:
         try:
             decoded = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
@@ -154,4 +156,46 @@ def get_changelog(
             for event in rows
         ],
         "next_cursor": next_cursor,
+    }
+
+
+@router.get("/changelog/rule-re-evaluations")
+def get_rule_re_evaluations(
+    session: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, object]:
+    """Return complete daily groups for bulk rule-set re-evaluations."""
+
+    utc_day = cast(func.timezone(literal_column("'UTC'"), VerificationEvent.created_at), Date)
+    rows = session.execute(
+        select(
+            VerificationEvent.rule_version,
+            utc_day.label("day"),
+            func.count(VerificationEvent.id).label("event_count"),
+            func.max(VerificationEvent.created_at).label("created_at"),
+            func.max(VerificationEvent.id).label("id"),
+            func.array_agg(func.distinct(VerificationEvent.rule_id)).label("rule_ids"),
+        )
+        .where(VerificationEvent.reason == "rule_change")
+        .group_by(
+            VerificationEvent.rule_version,
+            utc_day,
+        )
+        .order_by(func.max(VerificationEvent.created_at).desc(), func.max(VerificationEvent.id).desc())
+        .limit(limit)
+    ).all()
+    return {
+        "items": [
+            {
+                "kind": "rule_re_evaluation",
+                "id": row.id,
+                "rule_version": row.rule_version,
+                "day": row.day.isoformat(),
+                "count": row.event_count,
+                "created_at": row.created_at,
+                "rule_ids": sorted(row.rule_ids),
+            }
+            for row in rows
+        ],
+        "next_cursor": None,
     }

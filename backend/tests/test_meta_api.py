@@ -56,6 +56,16 @@ def test_changelog_has_descending_id_cursor(db_session: Session) -> None:
             for _ in range(3)
         ]
     )
+    db_session.add_all(
+        [
+            VerificationEvent(
+                cve_id="CVE-2025-88123", old_status="corroborated", new_status="unverified",
+                rule_id=rule_id, rule_version="2", reason="rule_change", evidence=[], confidence=20,
+                created_at=timestamp,
+            )
+            for rule_id in ("r2_two_sources", "r3_vendor_advisory")
+        ]
+    )
     db_session.flush()
     app.dependency_overrides[get_db] = lambda: db_session
     try:
@@ -64,6 +74,8 @@ def test_changelog_has_descending_id_cursor(db_session: Session) -> None:
         second = client.get(
             f"/api/v1/changelog?limit=2&cursor={first['next_cursor']}"
         ).json()
+        all_evidence = client.get("/api/v1/changelog?limit=10").json()
+        rule_groups = client.get("/api/v1/changelog/rule-re-evaluations").json()
     finally:
         app.dependency_overrides.clear()
     assert len(first["items"]) == 2
@@ -71,3 +83,7 @@ def test_changelog_has_descending_id_cursor(db_session: Session) -> None:
     assert len(second["items"]) == 1
     assert second["items"][0]["reason"] == "initial"
     assert second["items"][0]["rule_version"] == "1"
+    assert all(item["reason"] != "rule_change" for item in all_evidence["items"])
+    assert rule_groups["items"][0]["rule_version"] == "2"
+    assert rule_groups["items"][0]["count"] == 2
+    assert rule_groups["items"][0]["rule_ids"] == ["r2_two_sources", "r3_vendor_advisory"]

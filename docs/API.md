@@ -56,7 +56,7 @@ Adds `affected` (products and versions), `fixed_versions`, active normalized `ad
 
 ### `GET /cves/{id}/events`
 
-The verification trail, newest first.
+The verification trail, newest first. Bulk `rule_change` events are excluded from this feed so evidence-driven transitions appear first. They remain available from the grouped endpoint below.
 
 ```json
 {
@@ -76,6 +76,10 @@ The verification trail, newest first.
 ```
 
 `reason` is one of `initial`, `evidence_added`, `evidence_changed`, `evidence_withdrawn`, `dispute_withdrawn`, or `rule_change`; it is `null` for events written before the reason field was added. `rule_version` identifies the verification rule set used for this evaluation. Evidence references retain opaque source record IDs for client-side resolution. Downgrades appear in this same newest-first trail.
+
+### `GET /changelog/rule-re-evaluations`
+
+Returns one item per verification rule-set version and UTC day. Each item includes the total CVE count, timestamp of the latest event, and distinct rule IDs for expandable detail. `limit` defaults to 100 and is capped at 500; a `next_cursor` field is reserved and currently `null` because this aggregate list is bounded by rule deployments rather than CVE count.
 
 ### `GET /cves/{id}/sources`
 

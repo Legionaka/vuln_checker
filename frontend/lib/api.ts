@@ -54,6 +54,15 @@ export type VerificationEvent = {
 };
 
 export type ChangelogEvent = VerificationEvent & { id: number; cve_id: string };
+export type RuleReevaluationGroup = {
+  kind: "rule_re_evaluation";
+  id: number;
+  rule_version: string;
+  day: string;
+  count: number;
+  created_at: string;
+  rule_ids: string[];
+};
 
 export type SourceHealthItem = {
   source: string;
@@ -165,6 +174,10 @@ export function getChangelog(cursor?: string): Promise<ChangelogResponse> {
   const params = new URLSearchParams({ limit: "50" });
   if (cursor) params.set("cursor", cursor);
   return request<ChangelogResponse>(`/changelog?${params.toString()}`);
+}
+
+export function getRuleReevaluations(): Promise<{ items: RuleReevaluationGroup[] }> {
+  return request<{ items: RuleReevaluationGroup[] }>("/changelog/rule-re-evaluations");
 }
 
 export async function getLiveBundle(window = "1h"): Promise<LiveBundle> {
