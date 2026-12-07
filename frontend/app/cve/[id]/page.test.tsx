@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import CvePage from "./page";
-import { fixedVersionLabel } from "./page";
+import { fixedVersionLabel } from "@/lib/fixedVersions";
 import { getCve, getCveEvents } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({ getCve: vi.fn(), getCveEvents: vi.fn() }));

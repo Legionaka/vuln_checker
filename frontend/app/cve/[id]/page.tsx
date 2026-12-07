@@ -9,6 +9,7 @@ import KevChip from "@/components/KevChip";
 import SeverityScore from "@/components/SeverityScore";
 import VerificationBadge from "@/components/VerificationBadge";
 import { formatUtcDate } from "@/lib/dates";
+import { fixedVersionLabel } from "@/lib/fixedVersions";
 
 function field(value: unknown): string {
   return typeof value === "string" ? value : "Not specified";
@@ -19,17 +20,6 @@ function displayRecord(record: Record<string, unknown>): string {
   const product = field(record.product ?? record.package);
   const ecosystem = typeof record.ecosystem === "string" ? ` (${record.ecosystem})` : "";
   return `${vendor === "Not specified" ? "" : `${vendor} · `}${product}${ecosystem}`;
-}
-
-export function fixedVersionLabel(item: Record<string, unknown>): { label: string; url: string | null } {
-  const version = field(item.version ?? item.commit ?? item.identifier);
-  const packageName = field(item.package ?? item.product);
-  const source = typeof item.source === "string" ? item.source.toUpperCase() : "ADVISORY";
-  const url = typeof item.url === "string" ? item.url : null;
-  if (/^[0-9a-f]{40}$/i.test(version)) {
-    return { label: `Fixed in commit ${version.slice(0, 7)} (${source})`, url };
-  }
-  return { label: packageName === "Not specified" ? version : `${packageName}, ${version}`, url };
 }
 
 export default function CvePage({ params }: { params: Promise<{ id: string }> }) {
