@@ -32,8 +32,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className={`${cormorant.variable} ${inter.variable} ${jetbrains.variable}`}>
+    <html lang="en" className={`${cormorant.variable} ${inter.variable} ${jetbrains.variable}`}>
+      <body>
         <header className="top-nav">
           <Link className="wordmark" href="/" aria-label="VulnWatch home">
             <span className="wordmark-mark" aria-hidden="true">✳</span>
