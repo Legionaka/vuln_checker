@@ -6,18 +6,21 @@ import VerificationBadge from "@/components/VerificationBadge";
 import React from "react";
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(value),
-  );
+  return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
 export default function FeedRow({ item }: { item: CveFeedItem }) {
+  const title = item.title ?? `${item.id} (details pending)`;
+  const summary = item.summary?.trim();
+  const excerpt = summary && summary.toLocaleLowerCase() !== title.toLocaleLowerCase()
+    ? summary
+    : !summary ? "Details are still being fetched from NVD." : null;
   return (
     <Link className="feed-row" href={`/cve/${encodeURIComponent(item.id)}`}>
       <span className="feed-vulnerability">
         <span className="feed-id">{item.id}</span>
-        <span className="feed-title">{item.title ?? `${item.id} (details pending)`}</span>
-        <span className="feed-summary">{item.summary ?? "Details are still being fetched from NVD."}</span>
+        <span className="feed-title">{title}</span>
+        {excerpt && <span className="feed-summary" title={excerpt}>{excerpt}</span>}
         <span className="feed-meta">
           Updated {formatDate(item.updated_at)} · {item.source_family_count === 1 ? "Reported by one source so far." : `${item.source_count} sources`}
         </span>

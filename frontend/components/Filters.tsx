@@ -13,16 +13,19 @@ type Props = {
 };
 
 export default function Filters({ selected, onToggle, severity, onSeverity, kev, onKev, minEpss, onMinEpss }: Props) {
+  const activeCount = selected.length + Number(Boolean(severity)) + Number(kev) + Number(Boolean(minEpss));
   return (
-    <aside className="filter-panel" aria-label="Filter vulnerabilities">
+    <details className="filters-disclosure">
+      <summary>Filters ({activeCount})</summary>
+      <aside className="filter-panel" aria-label="Filter vulnerabilities">
       <fieldset>
-        <legend>Verification</legend>
+        <legend>Verification ({selected.length})</legend>
         <div className="status-filters">
           {statuses.map((status) => (
-            <label className="status-filter" key={status}>
-              <input checked={selected.includes(status)} onChange={() => onToggle(status)} type="checkbox" />
+            <button aria-pressed={selected.includes(status)} className={`status-filter${selected.includes(status) ? " selected" : ""}`} key={status} onClick={() => onToggle(status)} type="button">
+              <span aria-hidden="true" className="status-check">✓</span>
               <VerificationBadge status={status} />
-            </label>
+            </button>
           ))}
         </div>
       </fieldset>
@@ -48,6 +51,7 @@ export default function Filters({ selected, onToggle, severity, onSeverity, kev,
           <option value="0.9">0.90 or higher</option>
         </select>
       </label>
-    </aside>
+      </aside>
+    </details>
   );
 }
