@@ -347,12 +347,12 @@ Signals that mention a CVE link to that CVE page, so the live view and the verif
 ### Map behaviour
 
 - **Geometry:** land is a dot-matrix mask generated once from Natural Earth 110m land data on a 2 degree grid and drawn as a single SVG path in `#545454`. Regenerate it with the same script rather than redrawing by hand.
-- **Points:** one per country, not one per event. Radius grows with signal count (capped). Opacity falls with the age of the latest signal (floor 35%). Points are light grey (`#cfcfcf`).
+- **Points:** one per country, not one per event. Radius grows with the highest mean percentage share across the attack layers (capped). Opacity falls with the age of the latest observation (floor 35%). Points are light grey (`#cfcfcf`).
 - **Selecting:** click, tap, or Enter or Space on a focused point opens the details panel under the map. The selected point gets a light ring. Selecting it again, the Close button, or Escape dismisses the panel.
-- **Details panel:** country name, signal count, most common type, a per-type bar breakdown, the five latest signals (age, type, source, linked CVE) and the geolocation caveat. It updates in place every second and never moves focus.
+- **Details panel:** country name, mean percentage share, most observed type, a per-type percentage breakdown, the five latest signals (age, type, source, linked CVE) and the location caveat. It updates in place without moving focus.
 - **Empty state:** "Select a point on the map to see its signals."
-- **Legend:** one line under the map: "Larger points mean more signals. Brighter points were observed more recently."
-- **Accessibility:** points are `role="button"` with labels such as "United States, 3 signals observed. Open details." The hit area is 22 SVG units so it stays tappable when the map scales down on phones. Focus shows the ring. Links inside the panel use `#fafafa` and are underlined.
+- **Legend:** for Radar percentage data: "Larger points mean a bigger share of observed attack traffic toward that country. Brighter points were observed more recently." Values are relative shares, not attack counts.
+- **Accessibility:** points are `role="button"` with labels such as "Germany, 18 percent of observed attack traffic. Open details." The hit area is 22 SVG units so it stays tappable when the map scales down on phones. Focus shows the ring. Links inside the panel use `#fafafa` and are underlined.
 
 ## Components
 
@@ -368,7 +368,7 @@ Signals that mention a CVE link to that CVE page, so the live view and the verif
 - **footer**: dark, four columns (Product, Data sources, Developers, Legal). Data sources and their licences are listed, since attribution is a compliance requirement.
 - **map-panel**: dark surface, radius 12. Dot-matrix land in mid-grey, light-grey hotspot points, a legend line and the details-panel beneath. Header shows the title and a live-chip (light pulsing dot, "Live, updated 3s ago"). The pulse is the only looping motion in the product and stops under reduced motion.
 - **feed-status**: a list in a surface-soft panel. Each row is a status dot, the source name, then the state and age.
-- **details-panel**: sits inside the map-panel under a hairline. Title in `display-sm`, a Close button (`surface-dark-elevated`, 36px high), type bars (light fill on a `#3d3d3d` track), up to five signal rows, and a small caveat line in `on-dark-soft`.
+- **details-panel**: sits inside the map-panel under a hairline. Title in `display-sm`, a Close button (`surface-dark-elevated`, 40px high), percentage-share type bars (light fill on a `#3d3d3d` track), up to five signal rows, and a small location caveat line in `on-dark-soft`.
 - **signal-row**: age in mono, attack type, target country, source, linked CVE. Wraps to two columns on mobile.
 
 ### States

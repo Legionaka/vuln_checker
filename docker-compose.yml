@@ -146,6 +146,30 @@ services:
       redis:
         condition: service_healthy
 
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.58.2-noble
+    profiles: ["test"]
+    working_dir: /workspace/frontend
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+      PLAYWRIGHT_REWRITE_API: "true"
+    command:
+      - sh
+      - -c
+      - >-
+        npm run dev -- --hostname 0.0.0.0 &
+        server_pid=$$!;
+        trap 'kill $$server_pid 2>/dev/null || true' EXIT;
+        until node -e "fetch('http://127.0.0.1:3000').then(() => process.exit(0)).catch(() => process.exit(1))";
+        do sleep 1; done;
+        npx playwright test e2e/live.spec.ts
+    volumes:
+      - .:/workspace
+      - frontend_node_modules:/workspace/frontend/node_modules
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   frontend_node_modules:

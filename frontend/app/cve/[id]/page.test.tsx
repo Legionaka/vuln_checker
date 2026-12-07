@@ -35,7 +35,8 @@ describe("CVE detail pending-data fallbacks", () => {
     });
     vi.mocked(getCveEvents).mockResolvedValue([]);
 
-    render(<CvePage params={Promise.resolve({ id: "CVE-2026-90001" })} />);
+    const params = Promise.resolve({ id: "CVE-2026-90001" });
+    render(<CvePage params={params} />);
 
     expect(
       await screen.findByRole("heading", { name: "CVE-2026-90001 (details pending)" }),
@@ -70,7 +71,8 @@ describe("CVE detail pending-data fallbacks", () => {
       });
     vi.mocked(getCveEvents).mockResolvedValue([]);
 
-    render(<CvePage params={Promise.resolve({ id: "CVE-2026-90002" })} />);
+    const params = Promise.resolve({ id: "CVE-2026-90002" });
+    render(<CvePage params={params} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("CVE API unavailable");
     screen.getByRole("button", { name: "Try again" }).click();
     expect(await screen.findByRole("heading", { name: "CVE-2026-90002 (details pending)" })).toBeInTheDocument();

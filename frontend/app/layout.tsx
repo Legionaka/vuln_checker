@@ -41,6 +41,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </Link>
           <nav className="desktop-nav" aria-label="Main navigation">
             <Link href="/">Feed</Link>
+            <Link href="/live">Live threats</Link>
             <Link href="/sources">Sources</Link>
             <Link href="/changelog">Changelog</Link>
             <a href={`${apiBaseUrl}/cves`} target="_blank" rel="noreferrer">API</a>
@@ -55,6 +56,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               <span className="footer-brand">VulnWatch</span>
               <h2 id="footer-product">Product</h2>
               <Link href="/">Vulnerability feed</Link>
+              <Link href="/live">Live threats</Link>
               <Link href="/sources">Source status</Link>
               <Link href="/changelog">Verification changelog</Link>
             </section>
@@ -66,6 +68,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               <a href="https://github.com/advisories">GitHub Advisories · CC BY 4.0</a>
               <a href="https://osv.dev/">OSV.dev · upstream licences vary</a>
               <a href="https://www.first.org/epss/">FIRST EPSS · attribution requested</a>
+              <a href="https://radar.cloudflare.com/">Cloudflare Radar · CC BY-NC 4.0</a>
+              <a href="https://urlhaus.abuse.ch/">abuse.ch · community API fair use</a>
             </section>
             <section className="footer-column" aria-labelledby="footer-developers">
               <h2 id="footer-developers">Developers</h2>

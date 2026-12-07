@@ -52,14 +52,23 @@ Community items are never used as authoritative evidence. AI summaries are label
 | SANS ISC / DShield | Scanning activity | Public API at `isc.sans.edu/api` | Confirm limits and terms. | To confirm |
 | GreyNoise | Scanner and exploitation activity with CVE tags | Community API | Confirm free-tier limits and terms. | To confirm |
 
+#### Live map geography
+
+The dot mask in `frontend/lib/landMask.ts` copies the `LR` string from
+`docs/vulnwatch-prototype.html` as requested. Country label coordinates in
+`frontend/lib/countryCentroids.ts` come from Natural Earth 1:110m Admin 0 map-unit label points
+and the companion tiny-country point dataset. Natural Earth is public domain
+([official cultural-vector download](https://www.naturalearthdata.com/downloads/110m-cultural-vectors/)).
+The table includes all 205 unique ISO alpha-2 codes present in those two Natural Earth layers.
+
 ### What real live data looks like
 
 The prototype shows per-event signals because that makes the interface easy to design. Real feeds are different:
 
 | Prototype element | Production source and shape |
 |---|---|
-| Map point per country | Radar top origin or target locations for a time window, with country totals |
-| Signal count | Summed observation counts in the selected window, not individual events |
+| Map point per country | Radar top target locations for a time window, with relative percentage shares |
+| Point size | Highest per-layer mean share of observed traffic within the selected window; not an event count |
 | Latest signals list | Mix of Radar aggregate changes (for example elevated layer 7 activity toward a country), abuse.ch indicators, and scanner CVE tags |
 | Feed status chips | `source_health` from the last successful fetch and the source's own last-updated time |
 | CVE link on a signal | Present only when the source tags a CVE (for example scanner data) |

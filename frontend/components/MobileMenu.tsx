@@ -9,6 +9,7 @@ export default function MobileMenu() {
       <summary>Menu</summary>
       <nav aria-label="Mobile main navigation">
         <Link href="/">Feed</Link>
+        <Link href="/live">Live threats</Link>
         <Link href="/sources">Sources</Link>
         <Link href="/changelog">Changelog</Link>
         <a href={apiDocsUrl}>API</a>

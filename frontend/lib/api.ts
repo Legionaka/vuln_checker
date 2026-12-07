@@ -71,6 +71,58 @@ export type SourceHealthItem = {
 
 export type ChangelogResponse = { items: ChangelogEvent[]; next_cursor: string | null };
 
+export type LiveSource = {
+  source: string;
+  name: string;
+  state: "live" | "delayed" | "offline";
+  state_label: string;
+  last_attempt_at: string | null;
+  last_updated: string | null;
+  data_published_at: string | null;
+  age_seconds: number | null;
+  attribution: string | null;
+  licence: string | null;
+};
+export type LiveSignal = {
+  id: number;
+  title: string;
+  signal_type: string;
+  target_country: string | null;
+  cve_id: string | null;
+  reference_url: string | null;
+  source: string;
+  source_name: string;
+  attribution: string | null;
+  observed_at: string;
+  age_seconds: number;
+};
+export type LiveHotspot = {
+  country: string;
+  value: number;
+  unit: string;
+  latest_at: string;
+  top_type: string;
+};
+export type LiveBundle = {
+  sources: LiveSource[];
+  hotspots: LiveHotspot[];
+  signals: LiveSignal[];
+  window: string;
+  unit: string;
+  legend: string;
+  demo_data: boolean;
+};
+export type LiveCountryDetail = {
+  country: string;
+  value: number;
+  unit: string;
+  latest_at: string | null;
+  top_type: string | null;
+  by_type: Array<{ type: string; value: number; unit: string }>;
+  signals: LiveSignal[];
+  demo_data: boolean;
+};
+
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 async function request<T>(path: string): Promise<T> {
@@ -111,4 +163,33 @@ export function getChangelog(cursor?: string): Promise<ChangelogResponse> {
   const params = new URLSearchParams({ limit: "50" });
   if (cursor) params.set("cursor", cursor);
   return request<ChangelogResponse>(`/changelog?${params.toString()}`);
+}
+
+export async function getLiveBundle(window = "1h"): Promise<LiveBundle> {
+  const [sources, hotspots, signals] = await Promise.all([
+    request<{ items: LiveSource[]; demo_data: boolean }>("/live/sources"),
+    request<{ items: LiveHotspot[]; window: string; unit: string; legend: string; demo_data: boolean }>(
+      `/live/hotspots?window=${encodeURIComponent(window)}`,
+    ),
+    request<{ items: LiveSignal[]; demo_data: boolean }>("/live/signals?limit=10"),
+  ]);
+  return {
+    sources: sources.items,
+    hotspots: hotspots.items,
+    signals: signals.items,
+    window: hotspots.window,
+    unit: hotspots.unit,
+    legend: hotspots.legend,
+    demo_data: sources.demo_data || hotspots.demo_data || signals.demo_data,
+  };
+}
+
+export function getLiveCountry(country: string, window = "1h"): Promise<LiveCountryDetail> {
+  return request<LiveCountryDetail>(
+    `/live/hotspots/${encodeURIComponent(country)}?window=${encodeURIComponent(window)}`,
+  );
+}
+
+export function getLiveStreamUrl(): string {
+  return `${API_BASE}/live/stream`;
 }

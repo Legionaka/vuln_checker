@@ -51,13 +51,13 @@
 ## Live threats
 
 **US-9 See what is being attacked** As an analyst, I want a world map of observed attacks, so that I can see where activity is concentrated.
-- One point per country; size shows signal count, brightness shows recency.
+- One point per target country; size shows the highest mean percentage share reported by an attack layer, brightness shows recency. Radar share values are not event counts.
 - A legend explains size and brightness.
 
 **US-10 Open a point** As an analyst, I want to select a point to see its signals, so that I can see what kind of activity it is.
-- Click, tap or Enter opens a panel with signal count, most common type, a breakdown by type and the five latest signals.
+- Click, tap, Enter or Space opens a panel with the percentage share, most observed type, a percentage breakdown by type and the five latest signals.
 - Close, selecting the point again, or Escape dismisses the panel.
-- The panel states that locations come from IP geolocation and show where traffic was observed, not who sent it.
+- The page states that country labels show where traffic was targeted or observed, never who sent it; geolocation can be wrong where a source uses it.
 
 **US-11 Trust the freshness** As a developer, I want to know how current each live source is, so that I do not mistake stale data for live.
 - Each source shows Live, Delayed or Offline with a last-updated time.
