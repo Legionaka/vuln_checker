@@ -5,6 +5,16 @@ import { getSources } from "@/lib/api";
 import type { SourceHealthItem } from "@/lib/api";
 import { formatUtcDate } from "@/lib/dates";
 
+const SOURCE_TERMS: Record<string, string> = {
+  cisa_kev: "https://www.cisa.gov/sites/default/files/licenses/kev/license.txt",
+  nvd: "https://nvd.nist.gov/general/terms-of-use",
+  ghsa: "https://docs.github.com/en/rest/security-advisories/global-advisories",
+  osv: "https://google.github.io/osv.dev/data/",
+  epss: "https://www.first.org/about/policies/terms",
+  cloudflare_radar: "https://developers.cloudflare.com/radar/",
+  abusech: "https://urlhaus.abuse.ch/api/",
+};
+
 function stateMarker(source: SourceHealthItem): string {
   if (source.state_label === "Not checked yet") return "— Not checked yet";
   if (source.state === "live") return "● Live";
@@ -47,7 +57,7 @@ export default function SourcesPage() {
           {sources.map((source) => (
             <article className="source-entry" key={source.source}>
               <div className="source-entry-heading">
-                <div><h2>{source.name}</h2><p>{source.family} · {source.source}</p></div>
+                <div><h2>{source.name}</h2><p className="source-meta">{source.family} <small>{source.source}</small></p></div>
                 <span className="source-state">{stateMarker(source)}</span>
               </div>
               <dl className="source-times">
@@ -58,6 +68,7 @@ export default function SourcesPage() {
               {source.last_error && <p className="source-error">Latest check: {source.last_error}</p>}
               {source.attribution && <p className="source-attribution">{source.attribution}</p>}
               {source.licence && <p className="source-licence">Licence: {source.licence}</p>}
+              {SOURCE_TERMS[source.source] && <a href={SOURCE_TERMS[source.source]} rel="noreferrer" target="_blank">Official terms and source documentation</a>}
             </article>
           ))}
         </section>

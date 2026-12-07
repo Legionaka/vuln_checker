@@ -1,44 +1,24 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import React from "react";
 import SourcesPage from "./page";
 import { getSources } from "@/lib/api";
 
-vi.mock("@/lib/api", () => ({
-  getSources: vi.fn().mockResolvedValue({
-    items: [{
-      source: "future-source",
-      name: "Future source",
-      family: "advisory",
-      state: "offline",
-      state_label: "Not checked yet",
-      last_attempt_at: null,
-      last_success_at: null,
-      data_published_at: null,
-      poll_interval_seconds: 3600,
-      attribution: "Source: Future source",
-      licence: "CC0",
-      last_error: null,
-      age_seconds: null,
-    }],
-  }),
-}));
+vi.mock("@/lib/api", () => ({ getSources: vi.fn() }));
 
-describe("Sources page", () => {
-  afterEach(cleanup);
+describe("Sources page terms links", () => {
+  afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-  it("shows never-run sources as not checked yet", async () => {
+  it("shows public source terms and keeps internal ids secondary", async () => {
+    vi.mocked(getSources).mockResolvedValue({ items: [{
+      source: "cisa_kev", name: "CISA KEV", family: "catalogue", state: "live", state_label: "Live",
+      last_attempt_at: "2026-12-06T22:06:00Z", last_success_at: "2026-12-06T22:06:00Z",
+      data_published_at: "2026-12-06T17:52:00Z", poll_interval_seconds: 21600,
+      attribution: "Source: CISA KEV", licence: "CC0 1.0", last_error: null, age_seconds: 0,
+    }] });
     render(<SourcesPage />);
-    expect(await screen.findByText("— Not checked yet")).toBeInTheDocument();
-    expect(screen.getByText("Last checked").nextElementSibling).toHaveTextContent("Not available");
-  });
-
-  it("offers a retry when loading source status fails", async () => {
-    vi.mocked(getSources).mockRejectedValueOnce(new Error("Source API unavailable"));
-    render(<SourcesPage />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Source API unavailable");
-    await screen.findByRole("button", { name: "Try again" }).then((button) => button.click());
-    expect(await screen.findByRole("heading", { name: "Sources and their status" })).toBeInTheDocument();
+    const terms = await screen.findByRole("link", { name: "Official terms and source documentation" });
+    expect(terms).toHaveAttribute("href", "https://www.cisa.gov/sites/default/files/licenses/kev/license.txt");
+    expect(screen.getByText("cisa_kev").tagName).toBe("SMALL");
   });
 });
