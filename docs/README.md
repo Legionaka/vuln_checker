@@ -1,4 +1,4 @@
-# VulnWatch
+﻿# VulnWatch
 
 Public vulnerability intelligence with visible proof.
 
@@ -49,7 +49,7 @@ PostgreSQL is the only primary datastore. Firebase and Firestore were considered
 | [docs/VERIFICATION_RULES.md](docs/VERIFICATION_RULES.md) | Statuses, rule precedence, confidence score |
 | [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) | Every source, access method, limits and licence notes |
 | [docs/API.md](docs/API.md) | Draft REST API contract |
-| [DESIGN.md](DESIGN.md) | Visual design system (Ink wash palette) |
+| [DESIGN.md](../DESIGN.md) | Visual design system (Ink wash palette) |
 | [AGENTS.md](AGENTS.md) | Context and rules for AI coding agents |
 
 Detailed backend architecture (schema, ingestion pipeline, queues) is the next documentation phase.
@@ -76,3 +76,4 @@ VulnWatch does not host exploit code, list victim IP addresses, or attribute att
 ## Licence
 
 To be decided.
+
