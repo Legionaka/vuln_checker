@@ -26,6 +26,8 @@ class SourceHealth(Base):
     last_http_status: Mapped[int | None] = mapped_column(SmallInteger)
     consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     last_error: Mapped[str | None] = mapped_column(Text)
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_failure_reason: Mapped[str | None] = mapped_column(Text)
     attribution_text: Mapped[str | None] = mapped_column(Text)
     licence: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(

@@ -18,6 +18,8 @@ def test_meta_sources_marks_never_attempted_without_changing_state(db_session: S
             display_name="Untried Source",
             state="offline",
             poll_interval_seconds=3600,
+            last_failure_at=datetime(2026, 12, 6, 12, tzinfo=UTC),
+            last_failure_reason="ConnectError",
         )
     )
     db_session.flush()
@@ -30,6 +32,8 @@ def test_meta_sources_marks_never_attempted_without_changing_state(db_session: S
     assert item["state"] == "offline"
     assert item["state_label"] == "Not checked yet"
     assert item["last_attempt_at"] is None
+    assert item["last_failure_at"] == "2026-12-06T12:00:00Z"
+    assert item["last_failure_reason"] == "ConnectError"
 
 
 def test_meta_rules_exposes_five_rules_and_configured_weights() -> None:

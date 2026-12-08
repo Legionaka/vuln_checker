@@ -15,6 +15,14 @@ const SOURCE_TERMS: Record<string, string> = {
   abusech: "https://urlhaus.abuse.ch/api/",
 };
 
+const FAILURE_VISIBLE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function hasRecentFailure(source: SourceHealthItem, now: number): boolean {
+  if (!source.last_failure_at) return false;
+  const failureTime = Date.parse(source.last_failure_at);
+  return Number.isFinite(failureTime) && now >= failureTime && now - failureTime <= FAILURE_VISIBLE_MS;
+}
+
 function stateMarker(source: SourceHealthItem): string {
   if (source.state_label === "Not checked yet") return "— Not checked yet";
   if (source.state === "live") return "● Live";
@@ -66,6 +74,11 @@ export default function SourcesPage() {
                 <div><dt>Data published</dt><dd>{formatUtcDate(source.data_published_at)}</dd></div>
               </dl>
               {source.last_error && <p className="source-error">Latest check: {source.last_error}</p>}
+              {hasRecentFailure(source, Date.now()) && (
+                <p className="source-error">
+                  Last failure: {source.last_failure_reason} · {formatUtcDate(source.last_failure_at)}
+                </p>
+              )}
               {source.attribution && <p className="source-attribution">{source.attribution}</p>}
               {source.licence && <p className="source-licence">Licence: {source.licence}</p>}
               {SOURCE_TERMS[source.source] && <a href={SOURCE_TERMS[source.source]} rel="noreferrer" target="_blank">Official terms and source documentation</a>}

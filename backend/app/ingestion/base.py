@@ -122,6 +122,12 @@ class BaseIngester:
         health.last_attempt_at = now
         health.last_http_status = status_code
         health.consecutive_failures += 1
+        health.last_failure_at = now
+        health.last_failure_reason = (
+            f"HTTP {status_code}"
+            if status_code is not None and status_code >= 400
+            else (error_type if error_type.isidentifier() else "SourceFetchError")
+        )
         health.last_error = (
             error_type
             if error_type.startswith("HTTP ")
@@ -186,6 +192,7 @@ class BaseIngester:
                 response = self.client.get(url, params=params, headers=request_headers)
             except httpx.RequestError as exc:
                 if attempt + 1 < self.max_attempts:
+                    self._mark_failure(None, type(exc).__name__)
                     self.sleeper(min(2**attempt, 30))
                     continue
                 self._mark_failure(None, type(exc).__name__)
@@ -193,6 +200,7 @@ class BaseIngester:
 
             if response.status_code in self.retryable_statuses or response.status_code >= 500:
                 if attempt + 1 < self.max_attempts:
+                    self._mark_failure(response.status_code, "HTTPStatusError")
                     self.sleeper(self._retry_delay(response, attempt))
                     continue
                 self._mark_failure(response.status_code, "HTTPStatusError")

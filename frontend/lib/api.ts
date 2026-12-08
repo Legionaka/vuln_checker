@@ -72,6 +72,8 @@ export type SourceHealthItem = {
   state_label: string;
   last_attempt_at: string | null;
   last_success_at: string | null;
+  last_failure_at: string | null;
+  last_failure_reason: string | null;
   data_published_at: string | null;
   poll_interval_seconds: number;
   attribution: string | null;

@@ -149,6 +149,8 @@ One row per data source. Seeded by the migration and updated by ingestion.
 | `last_http_status` | smallint | yes | | |
 | `consecutive_failures` | integer | no | `0` | `CHECK (consecutive_failures >= 0)` |
 | `last_error` | text | yes | | Short, sanitised message. Never include keys, tokens or full URLs with credentials. |
+| `last_failure_at` | timestamptz | yes | | Added in migration `0007`. Most recent failed periodic fetch; not cleared by a later success. |
+| `last_failure_reason` | text | yes | | Added in migration `0007`. Sanitized exception class or HTTP status only; no URL, response body, or secret. |
 | `attribution_text` | text | yes | | Shown in the product |
 | `licence` | text | yes | | |
 | `updated_at` | timestamptz | no | `now()` | Kept current by trigger `set_updated_at()` |
@@ -252,7 +254,7 @@ Primary key: `(cve_id, source)`. This table records targeted lookup outcomes ind
 
 ## Migration notes
 
-1. One migration named `0001_initial_schema`. Create extensions, functions, tables, indexes, triggers and seed rows in that order. Provide a working `downgrade`.
+1. Migrations are incremental and provide working `downgrade` functions. `0001_initial_schema` creates the initial extensions, functions, tables, indexes, triggers and seed rows in that order; migration `0007` adds durable last-failure source health fields.
 2. Generated columns (`severity`, `search_vector`) use `sa.Computed(..., persisted=True)`. Partial and GIN indexes use `postgresql_where` and `postgresql_using`.
 3. Do not add tables that are not listed here. Community, advisory, attack observation and watchlist tables come in later stages.
 4. Add a test that applies the migration to an empty database, checks each constraint rejects bad data, and confirms `downgrade` removes everything.

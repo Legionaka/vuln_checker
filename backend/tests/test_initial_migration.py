@@ -350,6 +350,26 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "outcome",
                 "last_error",
             }
+            failure_columns = migrated_connection.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'source_health' "
+                    "AND column_name IN ('last_failure_at', 'last_failure_reason')"
+                )
+            ).scalars().all()
+            assert set(failure_columns) == {"last_failure_at", "last_failure_reason"}
+
+        command.downgrade(migration_config, "0006_live_observations")
+        with create_engine(migration_url).connect() as migrated_connection:
+            failure_column_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM information_schema.columns "
+                    "WHERE table_name = 'source_health' "
+                    "AND column_name IN ('last_failure_at', 'last_failure_reason')"
+                )
+            ).scalar_one()
+            assert failure_column_count == 0
+        command.upgrade(migration_config, "head")
 
         command.downgrade(migration_config, "0005_enrichment_attempt")
         with create_engine(migration_url).connect() as migrated_connection:

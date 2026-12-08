@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ingestion.kev import KevIngester
-from app.models import Cve, SourceRecord
+from app.models import Cve, SourceHealth, SourceRecord
 
 FIXTURE = Path(__file__).parent / "fixtures" / "kev_sample.json"
 
@@ -114,4 +114,9 @@ def test_kev_ingestion_retries_transient_response(db_session: Session, status_co
     assert KevIngester(db_session, client=client, sleeper=delays.append).run() == 2
     assert attempts == 2
     assert delays == [1]
+    health = db_session.get(SourceHealth, "cisa_kev")
+    assert health is not None
+    assert health.last_failure_at is not None
+    assert health.last_failure_reason == f"HTTP {status_code}"
+    assert health.last_error is None
     client.close()

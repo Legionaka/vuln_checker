@@ -58,6 +58,8 @@ def list_sources(
                 "state_label": "Not checked yet" if row.last_attempt_at is None else row.state,
                 "last_attempt_at": row.last_attempt_at,
                 "last_success_at": row.last_success_at,
+                "last_failure_at": row.last_failure_at,
+                "last_failure_reason": row.last_failure_reason,
                 "data_published_at": row.source_last_updated_at,
                 "poll_interval_seconds": row.poll_interval_seconds,
                 "attribution": row.attribution_text,
