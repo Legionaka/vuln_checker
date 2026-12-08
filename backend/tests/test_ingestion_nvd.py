@@ -35,7 +35,10 @@ def test_short_title_uses_fixture_examples(description: str, expected: str | Non
 
 
 def test_short_title_truncates_at_word_boundary_without_open_parenthesis() -> None:
-    description = "A significant vulnerability affects the Example service (including all supported installations and configurations) and permits remote access."
+    description = (
+        "A significant vulnerability affects the Example service (including all supported "
+        "installations and configurations) and permits remote access."
+    )
     title = _title(description)
     assert title is not None and len(title) <= 120
     assert title.endswith("…")

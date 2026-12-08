@@ -42,7 +42,9 @@ def test_demo_writer_is_idempotent_and_labels_the_sources(db_session: Session) -
         )
     )
     second_traffic_title = db_session.scalar(
-        select(LiveSignal.title).where(LiveSignal.source == "demo_radar").order_by(LiveSignal.id.desc())
+        select(LiveSignal.title)
+        .where(LiveSignal.source == "demo_radar")
+        .order_by(LiveSignal.id.desc())
     )
     assert first_observation != second_observation
     assert first_traffic_title != second_traffic_title

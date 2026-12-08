@@ -236,7 +236,12 @@ def _title(description: str | None) -> str | None:
             depth += 1
         elif character == ")":
             depth = max(0, depth - 1)
-        elif character in ".!?" and depth == 0 and index + 1 < len(text) and text[index + 1].isspace():
+        elif (
+            character in ".!?"
+            and depth == 0
+            and index + 1 < len(text)
+            and text[index + 1].isspace()
+        ):
             end = index + 1
             break
     title = text[:end].strip()

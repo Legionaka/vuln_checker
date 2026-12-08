@@ -181,7 +181,10 @@ def get_rule_re_evaluations(
             VerificationEvent.rule_version,
             utc_day,
         )
-        .order_by(func.max(VerificationEvent.created_at).desc(), func.max(VerificationEvent.id).desc())
+        .order_by(
+            func.max(VerificationEvent.created_at).desc(),
+            func.max(VerificationEvent.id).desc(),
+        )
         .limit(limit)
     ).all()
     return {
