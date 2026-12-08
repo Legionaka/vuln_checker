@@ -53,7 +53,7 @@ export default function SourcesPage() {
       ) : loading ? (
         <p className="directory-message" role="status">Loading source status.</p>
       ) : sources.length ? (
-        <section className="source-directory" aria-label="Data sources">
+        <section className="source-directory" aria-label="Configured source health records">
           {sources.map((source) => (
             <article className="source-entry" key={source.source}>
               <div className="source-entry-heading">
