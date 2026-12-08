@@ -55,7 +55,7 @@ export default function LiveMap({ initialData }: Props) {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [updatedAt, setUpdatedAt] = useState(Date.now());
+  const [now, setNow] = useState(Date.now());
   const [timeWindow, setTimeWindow] = useState("1h");
 
   const refresh = useCallback(async () => {
@@ -63,7 +63,7 @@ export default function LiveMap({ initialData }: Props) {
       const next = await getLiveBundle(timeWindow);
       setData(next);
       setError(null);
-      setUpdatedAt(Date.now());
+      setNow(Date.now());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Live observations could not be refreshed.");
     }
@@ -76,7 +76,7 @@ export default function LiveMap({ initialData }: Props) {
       .then((next) => {
         if (!active) return;
         setData(next);
-        setUpdatedAt(Date.now());
+        setNow(Date.now());
         setError(null);
       })
       .catch((reason: unknown) => {
@@ -122,10 +122,10 @@ export default function LiveMap({ initialData }: Props) {
       })
       .finally(() => { if (active) setLoadingDetail(false); });
     return () => { active = false; };
-  }, [selected, timeWindow, updatedAt]);
+  }, [selected, timeWindow, data]);
 
   useEffect(() => {
-    const timer = globalThis.window.setInterval(() => setUpdatedAt(Date.now()), 1000);
+    const timer = globalThis.window.setInterval(() => setNow(Date.now()), 1000);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setSelected(null);
     };
@@ -141,7 +141,7 @@ export default function LiveMap({ initialData }: Props) {
     [data.hotspots],
   );
   const latestAge = data.hotspots.length
-    ? Math.min(...data.hotspots.map((item) => Math.max(0, Math.floor((Date.now() - Date.parse(item.latest_at)) / 1000))))
+    ? Math.min(...data.hotspots.map((item) => Math.max(0, Math.floor((now - Date.parse(item.latest_at)) / 1000))))
     : null;
   const latestObservation = data.hotspots.map((item) => item.latest_at).sort().at(-1) ?? null;
   const targets = [...data.hotspots].sort((a, b) => b.value - a.value).slice(0, 5);
@@ -190,7 +190,7 @@ export default function LiveMap({ initialData }: Props) {
                 if (!centroid) return null;
                 const x = (centroid.longitude + 180) * 2;
                 const y = (82 - centroid.latitude) * 2;
-                const age = Math.max(0, (Date.now() - Date.parse(hotspot.latest_at)) / 1000);
+                const age = Math.max(0, (now - Date.parse(hotspot.latest_at)) / 1000);
                 const radius = 5 + Math.min(10, (hotspot.value / maxValue) * 10);
                 const opacity = Math.max(0.35, 1 - age / 1200);
                 const name = countryLabel(hotspot.country);

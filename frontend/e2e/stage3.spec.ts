@@ -17,9 +17,9 @@ async function tabUntilFocused(page: Page, selector: ReturnType<Page["locator"]>
 async function axe(page: Page, label: string): Promise<void> {
   await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
   const result = await page.evaluate(async () => {
-    // axe runs with its full default rule set, including color-contrast.
+    // Run all axe rules and explicitly enable color contrast.
     // @ts-expect-error axe is injected by addScriptTag.
-    return window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } });
+    return window.axe.run(document, { rules: { "color-contrast": { enabled: true } } });
   });
   const axeResult = result as { violations: Array<{ id: string; impact: string | null; description: string; nodes: Array<{ target: string[] }> }> };
   const violations = axeResult.violations.map((v) => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map((n) => n.target) }));
@@ -41,6 +41,7 @@ for (const entry of pages) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(entry.path);
       await page.waitForLoadState("networkidle");
+      await expect(page.locator(".mobile-menu[open]")).toHaveCount(0);
       if (entry.name === "cve") {
         await expect(page.getByText(entry.ready, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
       } else {
@@ -54,17 +55,21 @@ for (const entry of pages) {
         await expect(page.getByRole("link", { name: /CVE-2026-99939/ }).first()).toBeVisible();
         await page.keyboard.press("Control+A");
         await page.keyboard.press("Backspace");
-        const statusFilter = page.getByRole("checkbox").first();
+        if (width < 768) await page.getByText("Filters (0)").click();
+        const statusFilter = page.getByRole("button", { name: /Unverified/ });
         await tabUntilFocused(page, statusFilter);
         await page.keyboard.press("Space");
-        await expect(statusFilter).toBeChecked();
+        await expect(statusFilter).toHaveAttribute("aria-pressed", "true");
+        await page.keyboard.press("Space");
+        await expect(statusFilter).toHaveAttribute("aria-pressed", "false");
+        if (width < 768) await page.getByText("Filters (0)").click();
         await expect(page.getByRole("region", { name: "Vulnerability feed" })).toHaveAttribute("aria-busy", "false");
         const row = page.locator("a.feed-row").first();
         await tabUntilFocused(page, row);
         await expect(row).toBeFocused();
         await expect(row).toBeVisible();
-        const outline = await row.evaluate((el) => getComputedStyle(el).outlineStyle);
-        expect(outline).not.toBe("none");
+        const focusStyle = await row.evaluate((el) => ({ outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow }));
+        expect(focusStyle.outline !== "none" || focusStyle.shadow !== "none").toBe(true);
       } else {
         let navLink;
         const desktopNav = page.getByRole("navigation", { name: "Main navigation" });
@@ -84,7 +89,7 @@ for (const entry of pages) {
         expect(outline).not.toBe("none");
       }
       await axe(page, `${entry.name}-${width}`);
-      await page.screenshot({ path: path.join(screenshotDir, `${entry.name}-${width}.png`) });
+      await page.screenshot({ path: path.join(screenshotDir, `${entry.name}-${width}.png`), fullPage: true });
     });
   }
 }

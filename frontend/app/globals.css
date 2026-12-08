@@ -160,7 +160,6 @@ h1, h2, h3, p { margin-top: 0; }
 .feed-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--space-lg); align-items: start; }
 .filter-panel { padding: 20px; border-radius: var(--radius-lg); background: var(--color-surface-soft); }
 .filters-disclosure > summary { display: none; }
-.filters-disclosure:not([open]) > .filter-panel { display: block; }
 .filter-panel fieldset { margin: 0; padding: 0; border: 0; }
 .filter-panel legend, .filter-field > span { margin-bottom: var(--space-sm); font: var(--type-title-sm); }
 .status-filters { display: grid; gap: var(--space-xs); }

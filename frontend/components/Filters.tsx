@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { statuses, type VerificationStatus } from "@/lib/tokens";
 import VerificationBadge from "@/components/VerificationBadge";
 
@@ -14,8 +15,17 @@ type Props = {
 
 export default function Filters({ selected, onToggle, severity, onSeverity, kev, onKev, minEpss, onMinEpss }: Props) {
   const activeCount = selected.length + Number(Boolean(severity)) + Number(kev) + Number(Boolean(minEpss));
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const syncDisclosure = () => {
+      if (disclosure.current) disclosure.current.open = window.innerWidth >= 768;
+    };
+    syncDisclosure();
+    window.addEventListener("resize", syncDisclosure);
+    return () => window.removeEventListener("resize", syncDisclosure);
+  }, []);
   return (
-    <details className="filters-disclosure">
+    <details className="filters-disclosure" ref={disclosure}>
       <summary>Filters ({activeCount})</summary>
       <aside className="filter-panel" aria-label="Filter vulnerabilities">
       <fieldset>
