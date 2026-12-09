@@ -177,25 +177,41 @@ class RadarIngester(BaseIngester):
         if current is not None and current.content_hash == content_hash:
             self.radar_stats.source_records_unchanged += 1
             return
-        if current is not None:
-            current.is_current = False
+        historical = self.session.scalar(
+            select(SourceRecord).where(
+                SourceRecord.source == SOURCE,
+                SourceRecord.external_id == external_id,
+                SourceRecord.content_hash == content_hash,
+            )
+        )
+        if current is not None or historical is not None:
+            if current is not None:
+                current.is_current = False
+                self.session.flush()
             self.radar_stats.source_records_changed += 1
         else:
             self.radar_stats.source_records_new += 1
         result = payload.get("result", {})
-        self.session.add(
-            SourceRecord(
-                source=SOURCE,
-                family="live",
-                external_id=external_id,
-                cve_id=None,
-                payload=payload,
-                content_hash=content_hash,
-                source_modified_at=_parse_datetime(result.get("meta", {}).get("lastUpdated")),
-                fetched_at=fetched_at,
-                is_current=True,
+        if historical is not None:
+            historical.is_current = True
+            historical.fetched_at = fetched_at
+            historical.source_modified_at = _parse_datetime(
+                result.get("meta", {}).get("lastUpdated")
             )
-        )
+        else:
+            self.session.add(
+                SourceRecord(
+                    source=SOURCE,
+                    family="live",
+                    external_id=external_id,
+                    cve_id=None,
+                    payload=payload,
+                    content_hash=content_hash,
+                    source_modified_at=_parse_datetime(result.get("meta", {}).get("lastUpdated")),
+                    fetched_at=fetched_at,
+                    is_current=True,
+                )
+            )
 
     def _store_observations(
         self,

@@ -1,6 +1,7 @@
 """Recorded-fixture tests for URLhaus and ThreatFox ingestion."""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -105,3 +106,30 @@ def test_one_abusech_feed_failure_does_not_block_the_other(
     assert stats.threatfox_new == 1
     assert db_session.get(SourceHealth, "abusech").last_success_at is not None
     client.close()
+
+
+def test_abusech_reactivates_a_previous_hash_without_duplicate_history(
+    db_session: Session,
+) -> None:
+    """A source reverting to an earlier payload restores that history row."""
+    original = _read("urlhaus_recent.json")["urls"][0]
+    changed = deepcopy(original)
+    changed["url_status"] = "offline"
+    ingester = AbuseChIngester(db_session)
+    ingester._store_indicator("urlhaus", original)
+    ingester._store_indicator("urlhaus", changed)
+    ingester._store_indicator("urlhaus", original)
+    db_session.flush()
+
+    versions = db_session.scalars(
+        select(SourceRecord).where(
+            SourceRecord.source == "abusech",
+            SourceRecord.external_id == "urlhaus:1234567",
+        )
+    ).all()
+    assert len(versions) == 2
+    assert sum(record.is_current for record in versions) == 1
+    current = next(record for record in versions if record.is_current)
+    assert current.payload["url_status"] == "online"
+    assert ingester.abusech_stats.urlhaus_changed == 2
+    ingester.close()

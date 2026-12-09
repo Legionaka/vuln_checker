@@ -1,6 +1,7 @@
 """Recorded fixture tests for safe Cloudflare Radar ingestion."""
 
 import json
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -114,4 +115,20 @@ def test_radar_ingestion_keeps_target_aggregates_and_is_idempotent(
     assert next_stats.requests == 0
     assert db_session.scalar(select(func.count()).select_from(AttackObservation)) == count_before
     assert db_session.scalar(select(func.count()).select_from(LiveSignal)) == 1
+
+    changed_payload = deepcopy(layer3)
+    changed_payload["result"]["meta"]["lastUpdated"] = "1900-01-01T00:00:00Z"
+    bucket_start = floor - timedelta(minutes=15)
+    ingester._store_response("network_layer", bucket_start, changed_payload, current)
+    ingester._store_response("network_layer", bucket_start, layer3, current)
+    db_session.flush()
+    versions = db_session.scalars(
+        select(SourceRecord).where(
+            SourceRecord.source == "cloudflare_radar",
+            SourceRecord.external_id == f"radar:network_layer:{bucket_start.isoformat()}",
+        )
+    ).all()
+    assert len(versions) == 2
+    assert sum(record.is_current for record in versions) == 1
+    client.close()
     client.close()

@@ -142,28 +142,42 @@ class AbuseChIngester(BaseIngester):
                 getattr(self.abusech_stats, unchanged_key) + 1,
             )
             return
-        if prior is None:
+        historical = self.session.scalar(
+            select(SourceRecord).where(
+                SourceRecord.source == SOURCE,
+                SourceRecord.external_id == external_id,
+                SourceRecord.content_hash == digest,
+            )
+        )
+        if prior is None and historical is None:
             setattr(self.abusech_stats, new_key, getattr(self.abusech_stats, new_key) + 1)
         else:
-            prior.is_current = False
+            if prior is not None:
+                prior.is_current = False
+                self.session.flush()
             setattr(
                 self.abusech_stats,
                 changed_key,
                 getattr(self.abusech_stats, changed_key) + 1,
             )
-        self.session.add(
-            SourceRecord(
-                source=SOURCE,
-                family="live",
-                external_id=external_id,
-                cve_id=None,
-                payload=stored_item,
-                content_hash=digest,
-                source_modified_at=published_at,
-                fetched_at=datetime.now(UTC),
-                is_current=True,
+        if historical is not None:
+            historical.is_current = True
+            historical.fetched_at = datetime.now(UTC)
+            historical.source_modified_at = published_at
+        else:
+            self.session.add(
+                SourceRecord(
+                    source=SOURCE,
+                    family="live",
+                    external_id=external_id,
+                    cve_id=None,
+                    payload=stored_item,
+                    content_hash=digest,
+                    source_modified_at=published_at,
+                    fetched_at=datetime.now(UTC),
+                    is_current=True,
+                )
             )
-        )
         self._create_signal(provider, str(raw_id), item, published_at)
 
     def _create_signal(
