@@ -81,8 +81,8 @@ Raw payload per source, per record, with history. A new row is added only when t
 | `source` | text | no | | **FK** to `source_health(source)` `ON UPDATE CASCADE ON DELETE RESTRICT`. For example `nvd`, `cisa_kev`. |
 | `family` | text | no | | `CHECK` in family values. Copied from `source_health.family` at insert time. |
 | `external_id` | text | no | | The source's own ID for the record. For NVD and KEV this is the CVE ID. |
-| `cve_id` | text | no | | **FK** to `cve(id)` `ON DELETE CASCADE`. Ingestion upserts the `cve` row first. |
-| `payload` | jsonb | no | | Raw response for this record, unmodified |
+| `cve_id` | text | yes | | **FK** to `cve(id)` `ON DELETE CASCADE`. CVE-related sources must link a CVE. Null is allowed from migration `0008` for non-CVE aggregate feeds such as Cloudflare Radar. |
+| `payload` | jsonb | no | | Raw response for this record, unmodified. Radar snapshots contain only target-location aggregates. |
 | `content_hash` | char(64) | no | | Lowercase SHA-256 hex of the canonical payload |
 | `source_modified_at` | timestamptz | yes | | The source's own last-modified time, if given |
 | `fetched_at` | timestamptz | no | `now()` | |
@@ -91,6 +91,8 @@ Raw payload per source, per record, with history. A new row is added only when t
 | `created_at` | timestamptz | no | `now()` | |
 
 **Behaviour:** on a changed payload, in one transaction set `is_current = false` on the old row and insert the new row. On an unchanged payload, only update `source_health`. Verification reads rows where `is_current AND withdrawn_at IS NULL`.
+
+Non-CVE source responses use a null `cve_id`; they remain internal source history and are not returned by public APIs. Radar requests only target-location endpoints, so the retained response contains target-country aggregates and no origin locations.
 
 **Indexes and constraints on `source_record`**
 
@@ -254,7 +256,7 @@ Primary key: `(cve_id, source)`. This table records targeted lookup outcomes ind
 
 ## Migration notes
 
-1. Migrations are incremental and provide working `downgrade` functions. `0001_initial_schema` creates the initial extensions, functions, tables, indexes, triggers and seed rows in that order; migration `0007` adds durable last-failure source health fields.
+1. Migrations are incremental and provide working `downgrade` functions. `0001_initial_schema` creates the initial extensions, functions, tables, indexes, triggers and seed rows in that order; migration `0007` adds durable last-failure source health fields and `0008` permits source records without a CVE for aggregate sources. Downgrading `0008` deletes unlinked source records before restoring the non-null constraint.
 2. Generated columns (`severity`, `search_vector`) use `sa.Computed(..., persisted=True)`. Partial and GIN indexes use `postgresql_where` and `postgresql_using`.
 3. Do not add tables that are not listed here. Community, advisory, attack observation and watchlist tables come in later stages.
 4. Add a test that applies the migration to an empty database, checks each constraint rejects bad data, and confirms `downgrade` removes everything.

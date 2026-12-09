@@ -77,8 +77,9 @@ def _run_ingestion(
 def _changed_cve_ids(session: Session, source: str, started_at: datetime) -> list[str]:
     """Include every CVE alias on changed advisory records, not just the primary alias."""
 
-    changed_ids = set(
-        session.scalars(
+    changed_ids = {
+        cve_id
+        for cve_id in session.scalars(
             select(SourceRecord.cve_id)
             .where(
                 SourceRecord.source == source,
@@ -87,7 +88,8 @@ def _changed_cve_ids(session: Session, source: str, started_at: datetime) -> lis
             )
             .distinct()
         ).all()
-    )
+        if cve_id is not None
+    }
     if source in {"ghsa", "osv"}:
         changed_aliases = session.scalars(
             select(Advisory.aliases)

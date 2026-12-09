@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     live_stream_limit: int = Field(default=3, ge=1, le=20)
     nvd_api_key: str | None = None
     github_token: str | None = None
+    cloudflare_api_token: str | None = None
+    radar_poll_interval_seconds: int = Field(default=900, ge=60)
+    radar_initial_lookback_hours: int = Field(default=24, ge=1, le=168)
+    radar_max_buckets_per_run: int = Field(default=96, ge=1, le=672)
+    radar_significant_change_percent: float = Field(default=5.0, ge=0.1, le=100)
     osv_modified_id_url: str = "https://storage.googleapis.com/osv-vulnerabilities/modified_id.csv"
     osv_record_base_url: str = "https://storage.googleapis.com/osv-vulnerabilities"
     epss_csv_url: str = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"

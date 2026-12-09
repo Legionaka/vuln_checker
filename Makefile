@@ -1,4 +1,4 @@
-.PHONY: up down migrate test lint seed ingest-live-smoke enrich-kev reverify-all verify-consistency live-demo-on live-demo-off
+.PHONY: up down migrate test lint seed ingest-live-smoke ingest-live-radar-smoke enrich-kev reverify-all verify-consistency live-demo-on live-demo-off
 
 up:
 	docker compose up --build -d
@@ -21,6 +21,9 @@ seed:
 
 ingest-live-smoke:
 	docker compose exec api python -m app.ingestion.live_smoke
+
+ingest-live-radar-smoke:
+	docker compose exec api python -m app.ingestion.radar_smoke
 
 enrich-kev:
 	docker compose exec api python -m app.tasks.enrich_kev

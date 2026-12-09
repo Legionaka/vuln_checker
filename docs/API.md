@@ -97,7 +97,9 @@ Searches CVE IDs, titles, descriptions, products and vendors. Same response shap
 
 ## Live threats (Stage 4)
 
-All observations are aggregated and time-bucketed. Country codes identify target or observed locations only.
+All observations are aggregated and time-bucketed. Cloudflare Radar ingestion uses the network-layer and
+application-layer `/top/locations/target` endpoints with explicit 15-minute `dateStart`/`dateEnd` buckets.
+Country codes identify target or observed locations only.
 The API never returns origin countries or raw indicator URLs, IPs or hashes. Records are retained for 30 days
 for `attack_observation` and 14 days for `live_signal`.
 

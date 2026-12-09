@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("up", "down", "migrate", "test", "lint", "seed", "status", "logs", "enrich-kev", "reverify-all", "verify-consistency", "live-demo-on", "live-demo-off")]
+    [ValidateSet("up", "down", "migrate", "test", "lint", "seed", "status", "logs", "enrich-kev", "reverify-all", "verify-consistency", "ingest-live-radar-smoke", "live-demo-on", "live-demo-off")]
     [string]$Task = "up",
     [switch]$AllowFixtureSeed
 )
@@ -67,6 +67,9 @@ switch ($Task) {
         Set-LiveDemo -Enabled $true
         Invoke-Compose @("up", "-d", "--force-recreate", "api", "worker", "beat", "frontend")
         Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.tasks.live_demo", "--write")
+    }
+    "ingest-live-radar-smoke" {
+        Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.ingestion.radar_smoke")
     }
     "live-demo-off" {
         Set-LiveDemo -Enabled $false

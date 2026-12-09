@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -237,6 +238,11 @@ class BaseIngester:
                 return max(0.0, min(delay, 300.0))
             except ValueError:
                 pass
+        rate_limit = cast(str | None, response.headers.get("Ratelimit"))
+        if rate_limit:
+            reset_match = re.search(r"(?:^|[;,])\s*t=(\d+)", rate_limit)
+            if reset_match is not None:
+                return float(min(int(reset_match.group(1)), 300))
         return float(min(2**attempt, 30))
 
     def fetch_json(

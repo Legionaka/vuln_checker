@@ -183,6 +183,15 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "VALUES (%s, %s, %s, %s, %s::jsonb, %s)",
                 ("epss", "score", "CVE-2026-12345", "CVE-2026-12345", "{}", "d" * 64),
             )
+            connection.execute(
+                "INSERT INTO source_record "
+                "(source, family, external_id, cve_id, payload, content_hash) "
+                "VALUES (%s, %s, %s, NULL, %s::jsonb, %s)",
+                (
+                    "cloudflare_radar", "live", "radar:network_layer:2026-12-09T00:00:00+00:00",
+                    '{"success":true}', "e" * 64,
+                ),
+            )
 
             cve_cases = [
                 ("INSERT INTO cve (id) VALUES (%s)", ("not-a-cve",)),
@@ -358,6 +367,28 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 )
             ).scalars().all()
             assert set(failure_columns) == {"last_failure_at", "last_failure_reason"}
+            cve_link_nullable = migrated_connection.execute(
+                text(
+                    "SELECT is_nullable FROM information_schema.columns "
+                    "WHERE table_name = 'source_record' AND column_name = 'cve_id'"
+                )
+            ).scalar_one()
+            assert cve_link_nullable == "YES"
+
+        command.downgrade(migration_config, "0007_source_health_last_failure")
+        with create_engine(migration_url).connect() as migrated_connection:
+            null_link_count = migrated_connection.execute(
+                text("SELECT count(*) FROM source_record WHERE cve_id IS NULL")
+            ).scalar_one()
+            cve_link_nullable = migrated_connection.execute(
+                text(
+                    "SELECT is_nullable FROM information_schema.columns "
+                    "WHERE table_name = 'source_record' AND column_name = 'cve_id'"
+                )
+            ).scalar_one()
+            assert null_link_count == 0
+            assert cve_link_nullable == "NO"
+        command.upgrade(migration_config, "head")
 
         command.downgrade(migration_config, "0006_live_observations")
         with create_engine(migration_url).connect() as migrated_connection:

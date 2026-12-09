@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "result": {
+    "meta": {
+      "lastUpdated": "2026-12-09T00:00:00Z",
+      "normalization": "PERCENTAGE",
+      "units": [{"name": "*", "value": "requests"}]
+    },
+    "top_0": [
+      {"rank": 1, "targetCountryAlpha2": "DE", "targetCountryName": "Germany", "value": "35.0"},
+      {"rank": 2, "targetCountryAlpha2": "ZA", "targetCountryName": "South Africa", "value": "10.0"}
+    ]
+  }
+}
