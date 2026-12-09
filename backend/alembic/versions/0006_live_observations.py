@@ -36,7 +36,10 @@ def upgrade() -> None:
         sa.Column("value", sa.Float(), nullable=False),
         sa.Column("unit", sa.Text(), nullable=False),
         sa.Column("observed_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "fetched_at", sa.DateTime(timezone=True), nullable=False,
+            server_default=sa.func.now(),
+        ),
         sa.CheckConstraint(
             "attack_type IN ('network_layer', 'application_layer', 'other')",
             name="attack_type_values",
@@ -48,7 +51,10 @@ def upgrade() -> None:
             name="uq_attack_observation_source_type_country_bucket",
         ),
     )
-    op.create_index("ix_attack_observation_bucket_start", "attack_observation", [sa.text("bucket_start DESC")])
+    op.create_index(
+        "ix_attack_observation_bucket_start", "attack_observation",
+        [sa.text("bucket_start DESC")],
+    )
     op.create_index(
         "ix_attack_observation_country_bucket", "attack_observation",
         ["target_country", sa.text("bucket_start DESC")],
@@ -65,9 +71,13 @@ def upgrade() -> None:
         sa.Column("cve_id", sa.Text()),
         sa.Column("reference_url", sa.Text()),
         sa.Column("observed_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "fetched_at", sa.DateTime(timezone=True), nullable=False,
+            server_default=sa.func.now(),
+        ),
         sa.CheckConstraint(
-            "signal_type IN ('traffic_change', 'malware_indicator', 'c2_indicator', 'scanner_activity', 'other')",
+            "signal_type IN ('traffic_change', 'malware_indicator', 'c2_indicator', "
+            "'scanner_activity', 'other')",
             name="signal_type_values",
         ),
         sa.ForeignKeyConstraint(["source"], ["source_health.source"], ondelete="RESTRICT"),
@@ -88,7 +98,8 @@ def upgrade() -> None:
             "source_health",
             sa.column("source", sa.Text()), sa.column("family", sa.Text()),
             sa.column("display_name", sa.Text()), sa.column("poll_interval_seconds", sa.Integer()),
-            sa.column("max_data_age_seconds", sa.Integer()), sa.column("attribution_text", sa.Text()),
+            sa.column("max_data_age_seconds", sa.Integer()),
+            sa.column("attribution_text", sa.Text()),
             sa.column("licence", sa.Text()),
         ),
         [
@@ -102,7 +113,10 @@ def upgrade() -> None:
                 "source": "abusech", "family": "live", "display_name": "abuse.ch",
                 "poll_interval_seconds": 300, "max_data_age_seconds": 900,
                 "attribution_text": "Source: abuse.ch (URLhaus and ThreatFox)",
-                "licence": "Community API fair use; commercial or for-profit use may require a paid subscription",
+                "licence": (
+                    "Community API fair use; commercial or for-profit use may require "
+                    "a paid subscription"
+                ),
             },
         ],
     )
