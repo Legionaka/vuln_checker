@@ -15,6 +15,8 @@ celery_app.conf.update(
         "vulnwatch.enrich_nvd_cve": {"queue": "nvd", "priority": 9},
         "vulnwatch.enrich_ghsa_cve": {"queue": "ghsa", "priority": 9},
         "vulnwatch.match_osv_alias": {"queue": "aliases", "priority": 9},
+        "vulnwatch.ingest_live_radar": {"queue": "live_radar", "priority": 0},
+        "vulnwatch.ingest_live_abusech": {"queue": "live_abusech", "priority": 0},
     },
     broker_transport_options={
         "priority_steps": list(range(10)),
@@ -41,6 +43,14 @@ celery_app.conf.update(
         "ingest-epss-configured-interval": {
             "task": "vulnwatch.ingest_epss",
             "schedule": settings.epss_poll_interval_seconds,
+        },
+        "ingest-live-radar-configured-interval": {
+            "task": "vulnwatch.ingest_live_radar",
+            "schedule": settings.radar_poll_interval_seconds,
+        },
+        "ingest-live-abusech-configured-interval": {
+            "task": "vulnwatch.ingest_live_abusech",
+            "schedule": settings.abusech_poll_interval_seconds,
         },
         "prune-live-data-daily": {
             "task": "vulnwatch.prune_live_data",

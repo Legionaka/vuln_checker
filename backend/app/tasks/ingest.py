@@ -5,13 +5,16 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_runtime_settings
 from app.core.db import SessionLocal
+from app.ingestion.abusech import SOURCE as ABUSECH_SOURCE
+from app.ingestion.abusech import AbuseChIngester
+from app.ingestion.abusech import stats_json as abusech_stats_json
 from app.ingestion.base import IngestionStats
 from app.ingestion.epss import EpssIngester
 from app.ingestion.ghsa import SOURCE as GHSA_SOURCE
@@ -22,7 +25,10 @@ from app.ingestion.nvd import SOURCE as NVD_SOURCE
 from app.ingestion.nvd import NvdIngester
 from app.ingestion.osv import SOURCE as OSV_SOURCE
 from app.ingestion.osv import OsvIngester
-from app.models import Advisory, Cve, EnrichmentAttempt, SourceHealth, SourceRecord
+from app.ingestion.radar import SOURCE as RADAR_SOURCE
+from app.ingestion.radar import RadarIngester
+from app.ingestion.radar import stats_json as radar_stats_json
+from app.models import Advisory, Cve, EnrichmentAttempt, LiveSignal, SourceHealth, SourceRecord
 from app.tasks.celery_app import celery_app
 from app.tasks.enrichment_queue import (
     complete_enrichment_step,
@@ -191,6 +197,67 @@ def ingest_epss() -> dict[str, int]:
             verify_cve(session, cve_id)
         session.commit()
     return {"changed": changed, "verified": len(cve_ids)}
+
+
+def _run_live_ingestion(
+    source: str, factory: Callable[[Session], Any], serialize: Callable[[Any], dict[str, Any]]
+) -> dict[str, Any]:
+    """Run one live source independently and publish only display-safe events."""
+    if get_runtime_settings().live_demo:
+        return {"skipped": "demo_mode"}
+    started_at = datetime.now(UTC)
+    with SessionLocal() as session:
+        stats = factory(session).run()
+        health = session.get(SourceHealth, source)
+        signals = session.scalars(
+            select(LiveSignal)
+            .where(LiveSignal.source == source, LiveSignal.fetched_at >= started_at)
+            .order_by(LiveSignal.id)
+            .limit(100)
+        ).all()
+        if health is not None:
+            from redis.exceptions import RedisError
+
+            from app.api.v1.live import _signal_item, publish_live_event
+            from app.core.redis import get_redis
+
+            try:
+                redis_client = get_redis()
+                now = datetime.now(UTC)
+                for signal in signals:
+                    item = _signal_item(signal, health, now).model_dump(mode="json")
+                    publish_live_event(redis_client, "signal", item, signal.id)
+                publish_live_event(
+                    redis_client,
+                    "source_state",
+                    {
+                        "source": source,
+                        "name": health.display_name,
+                        "state": health.state,
+                        "state_label": health.state,
+                        "last_updated": (
+                            health.last_success_at.isoformat()
+                            if health.last_success_at is not None
+                            else None
+                        ),
+                        "attribution": health.attribution_text,
+                    },
+                )
+            except RedisError:
+                logger.warning("Redis pub/sub unavailable after live ingestion for %s.", source)
+        return serialize(stats)
+
+
+@celery_app.task(name="vulnwatch.ingest_live_radar")  # type: ignore[untyped-decorator]
+def ingest_live_radar() -> dict[str, Any]:
+    """Ingest Cloudflare Radar on its isolated live-radar queue."""
+    return _run_live_ingestion(RADAR_SOURCE, RadarIngester, radar_stats_json)
+
+
+@celery_app.task(name="vulnwatch.ingest_live_abusech")  # type: ignore[untyped-decorator]
+def ingest_live_abusech() -> dict[str, Any]:
+    """Ingest URLhaus and ThreatFox on their isolated abuse.ch queue."""
+    return _run_live_ingestion(ABUSECH_SOURCE, AbuseChIngester, abusech_stats_json)
 
 
 @celery_app.task(

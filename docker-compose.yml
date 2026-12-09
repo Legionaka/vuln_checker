@@ -100,6 +100,32 @@ services:
       redis:
         condition: service_healthy
 
+  live-radar-worker:
+    build:
+      context: ./backend
+    env_file: .env
+    command: celery -A app.tasks.celery_app:celery_app worker --loglevel=info --queues=live_radar --concurrency=1
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  live-abusech-worker:
+    build:
+      context: ./backend
+    env_file: .env
+    command: celery -A app.tasks.celery_app:celery_app worker --loglevel=info --queues=live_abusech --concurrency=1
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   beat:
     build:
       context: ./backend
@@ -153,6 +179,7 @@ services:
     environment:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
       PLAYWRIGHT_REWRITE_API: "true"
+      PLAYWRIGHT_REQUIRE_REAL: "true"
     command:
       - sh
       - -c

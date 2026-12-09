@@ -100,7 +100,10 @@ Python and FastAPI, PostgreSQL, Redis, Celery and Celery Beat, Alembic, pytest, 
 - No public source sees all attacks. The page says "observed attacks", never "all attacks".
 - Real feeds differ in shape. Cloudflare Radar gives aggregated time series and top locations by country. abuse.ch gives indicator records. Scanner-tag services link activity to CVEs. Production signal rows therefore read like aggregates or indicators, not one row per attack.
 - Locations come from IP geolocation and can be wrong. The UI shows where traffic was observed, never who sent it.
-- Store time-bucketed counts, not every event, with a retention policy.
+- Radar's Layer 3 and Layer 7 target-location endpoints provide relative percentage shares in 15-minute buckets, not attack counts. A signal is emitted when adjacent bucket shares change by at least five percentage points.
+- URLhaus and ThreatFox provide malware distribution and C2 indicators. Indicator values stay in internal source history; public signals show generic wording, the malware/C2 category and a link to the source entry. Host-country metadata is not stored as a target location.
+- Radar and abuse.ch ingestion use separate Celery queues and workers. Their observed rows have 30-day (observations) and 14-day (signals) retention.
+- Store time-bucketed aggregates and safe display signals, not individual traffic events, with a retention policy.
 - Some sources are non-commercial only or need attribution. See docs/DATA_SOURCES.md.
 
 ## 10. Roadmap

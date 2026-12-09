@@ -2,7 +2,7 @@
 
 ## Scope and outcome
 
-This report closes the supplied Stage 4 review for items 0–12. It records the production-build checks and changes to typography, the feed, CVE evidence, dates, changelog, source links, live layout, navigation and screenshots. The separate Stage 4 tasks 5–7 prompt is not present in the repository or this review attachment, so work beyond the supplied review scope is not claimed here.
+This report closes the supplied Stage 4 review for items 0–12 and the separately supplied tasks 5–7. It records the production-build checks and changes to typography, the feed, CVE evidence, dates, changelog, source links, live layout, navigation, live-source ingestion and screenshots.
 
 ## Production typography measurements
 
@@ -200,4 +200,135 @@ Tests: backend pytest 92 passed (one Starlette/httpx deprecation warning); Ruff 
 ## Deviations and remaining scope
 
 - The KEV error's original cause is not recoverable from the retained logs; the report gives the successful retry and current healthy state without inferring an outage cause.
-- The supplied review asks to continue with Stage 4 tasks 5–7, but their task definitions are not included in the provided review text. No additional Stage 4 implementation is represented as completed here.
+- Stage 4 tasks 5–7 were supplied after the earlier report draft and are covered below.
+
+## Stage 4 tasks 5–7 closeout
+
+### Task 5: Cloudflare Radar
+
+Radar polling now runs on a dedicated Celery queue and worker. It requests target-location aggregates only, retains hashed response history, and uses 15-minute buckets. The latest successful real run returned:
+
+```text
+Task vulnwatch.ingest_live_radar[da760cd2-0a7e-44c0-a167-9be03ebe9ec8] succeeded in 13.611102658000164s: {'requests': 4, 'buckets': 2, 'observations_new': 10, 'observations_changed': 0, 'observations_unchanged': 0, 'source_records_new': 4, 'source_records_changed': 0, 'source_records_unchanged': 0, 'signals_created': 0}
+```
+
+Radar reported successful HTTP 200 responses from both target endpoints. A second queued task found no new buckets:
+
+```text
+Task vulnwatch.ingest_live_radar[c3a0aea8-87b1-49df-bc1d-82042ac33137] succeeded in 1.1481961230001616s: {'requests': 0, 'buckets': 0, 'observations_new': 0, 'observations_changed': 0, 'observations_unchanged': 0, 'source_records_new': 0, 'source_records_changed': 0, 'source_records_unchanged': 0, 'signals_created': 0}
+```
+
+### Task 6: URLhaus and ThreatFox
+
+The real abuse.ch task fetches up to 1,000 URLhaus records and a bounded one-day ThreatFox response. Its first final run and immediate repeat were:
+
+```text
+Task vulnwatch.ingest_live_abusech[a307de35-0dfc-48b6-b766-17e0e2d3f232] succeeded in 41.66516861400032s: {'urlhaus_fetched': 1000, 'urlhaus_new': 86, 'urlhaus_changed': 0, 'urlhaus_unchanged': 914, 'threatfox_fetched': 2377, 'threatfox_new': 9, 'threatfox_changed': 3, 'threatfox_unchanged': 2365, 'signals_created': 95, 'urlhaus_error': None, 'threatfox_error': None}
+Task vulnwatch.ingest_live_abusech[4b80cb7e-373d-4a1e-94ba-0a8829f3a763] succeeded in 29.165662874999725s: {'urlhaus_fetched': 1000, 'urlhaus_new': 0, 'urlhaus_changed': 0, 'urlhaus_unchanged': 1000, 'threatfox_fetched': 2377, 'threatfox_new': 0, 'threatfox_changed': 0, 'threatfox_unchanged': 2377, 'signals_created': 0, 'urlhaus_error': None, 'threatfox_error': None}
+Task vulnwatch.ingest_live_abusech[d2e7c534-b72c-49c7-943f-26263083bc7b] succeeded in 19.31284122999932s: {'urlhaus_fetched': 1000, 'urlhaus_new': 0, 'urlhaus_changed': 0, 'urlhaus_unchanged': 1000, 'threatfox_fetched': 2377, 'threatfox_new': 0, 'threatfox_changed': 0, 'threatfox_unchanged': 2377, 'signals_created': 0, 'urlhaus_error': None, 'threatfox_error': None}
+```
+
+The repeats inserted no additional source versions or signals. Cloudflare and abuse.ch credentials were present (`yes` for each); their values were not printed. URLhaus and ThreatFox use separate source calls within the abuse.ch task; sanitized generic signals and official source links are public, while raw indicator values stay internal. ThreatFox host-country metadata is discarded.
+
+### Task 7: scheduling, source health and retention
+
+Beat dispatched the configured abuse.ch task, and the worker startup logs showed separate `live_radar` and `live_abusech` queues. Schedule tests assert Radar at 900 seconds and abuse.ch at 300 seconds. The exact recent Beat lines were:
+
+```text
+beat-1  | [2026-12-09 23:11:13,752: INFO/MainProcess] Scheduler: Sending due task ingest-live-abusech-configured-interval (vulnwatch.ingest_live_abusech)
+```
+
+Final live-source database query and output (timestamps are UTC):
+
+```sql
+SELECT source, state, last_attempt_at, last_success_at, source_last_updated_at
+FROM source_health
+WHERE source IN ('cloudflare_radar', 'abusech', 'demo_radar', 'demo_signals')
+ORDER BY source;
+```
+
+```text
+{'source': 'abusech', 'state': 'live', 'last_attempt_at': datetime.datetime(2026, 12, 9, 23, 12, 15, 475892, tzinfo=datetime.timezone.utc), 'last_success_at': datetime.datetime(2026, 12, 9, 23, 12, 15, 475892, tzinfo=datetime.timezone.utc), 'source_last_updated_at': datetime.datetime(2026, 12, 9, 23, 10, 34, tzinfo=datetime.timezone.utc)}
+{'source': 'cloudflare_radar', 'state': 'delayed', 'last_attempt_at': datetime.datetime(2026, 12, 9, 23, 10, 53, 410018, tzinfo=datetime.timezone.utc), 'last_success_at': datetime.datetime(2026, 12, 9, 23, 10, 53, 410018, tzinfo=datetime.timezone.utc), 'source_last_updated_at': datetime.datetime(2026, 12, 9, 21, 30, tzinfo=datetime.timezone.utc)}
+{'source': 'demo_radar', 'state': 'offline', 'last_attempt_at': None, 'last_success_at': None, 'source_last_updated_at': None}
+{'source': 'demo_signals', 'state': 'offline', 'last_attempt_at': None, 'last_success_at': None, 'source_last_updated_at': None}
+```
+
+The corresponding `GET /api/v1/live/sources` response returned `demo_data: false`; its source labels were `abusech=live`, `cloudflare_radar=delayed`, and both demo sources `Not checked yet`. Radar's source-reported published time is behind its fetch time, so it is shown Delayed. The stale demo health rows were reset after the demo-mode check; raw demo observations and signals both counted zero after cleanup.
+
+Retention query counts before the prune were:
+
+```text
+observations_older_30d 0
+signals_older_14d 0
+demo_rows (0, 0)
+```
+
+The task call returned ID `f010f05c-43e1-4a61-b3dd-87dfb3b3267e`; the worker result and after-query were:
+
+```text
+Task vulnwatch.prune_live_data[f010f05c-43e1-4a61-b3dd-87dfb3b3267e] succeeded in 4.373283354000705s: (0, 0)
+observations_older_30d 0
+signals_older_14d 0
+demo_rows 0
+```
+
+### Real HTTP latency
+
+The measurement used a warm-up then 100 real HTTP requests per route against `http://localhost:8000`, spaced to remain under the public per-client quota. Every request returned 200. Client-side results, verbatim:
+
+```json
+{"case": "GET /api/v1/live/sources", "requests": 100, "statuses": {"200": 100}, "p50_ms": 41.16, "p95_ms": 202.94, "min_ms": 18.29, "max_ms": 2621.85}
+{"case": "GET /api/v1/live/hotspots?window=1h", "requests": 100, "statuses": {"200": 100}, "p50_ms": 39.97, "p95_ms": 478.04, "min_ms": 17.7, "max_ms": 12926.81}
+{"case": "GET /api/v1/live/hotspots/DE?window=1h", "requests": 100, "statuses": {"200": 100}, "p50_ms": 64.56, "p95_ms": 526.48, "min_ms": 21.23, "max_ms": 6193.16}
+{"case": "GET /api/v1/live/signals?limit=10", "requests": 100, "statuses": {"200": 100}, "p50_ms": 37.07, "p95_ms": 308.08, "min_ms": 18.3, "max_ms": 2190.47}
+```
+
+Country detail is the sole measured p95 above the 500 ms goal (526.48 ms). The remaining p95 values are below 500 ms. Individual outliers are retained above rather than omitted.
+
+### Frontend browser and build verification
+
+Playwright Chromium ran against the running Compose frontend/API with real data required. It captured `live-{375,768,1280}.png` and `live-detail-{375,768,1280}.png`. Keyboard selection, Escape dismissal, and focus visibility passed. Axe ran with color contrast enabled on both overview and selected-country states:
+
+```text
+AXE live-375: {"violations":0,"details":[]}
+AXE live-detail-375: {"violations":0,"details":[]}
+AXE live-768: {"violations":0,"details":[]}
+AXE live-detail-768: {"violations":0,"details":[]}
+AXE live-1280: {"violations":0,"details":[]}
+AXE live-detail-1280: {"violations":0,"details":[]}
+3 passed (2.3m)
+```
+
+The Compose Playwright image was not cached and its large image pull stalled; the spec was run with the installed Windows Playwright Chromium against the same Compose stack instead. The first attempt also encountered temporary Next.js `ENOMEM` errors while the container was compiling. After stopping nonessential workers and allowing the route to compile, the complete real-data run passed.
+
+The Windows demo controls were also exercised. Raw command messages:
+
+```text
+LIVE_DEMO enabled; .env values were not displayed.
+"demo_data":true
+LIVE_DEMO disabled; .env values were not displayed.
+```
+
+After the disable command, `live_demo --clear` reset demo source-health timestamps and removed demo rows. The final real-mode response returned `"demo_data":false`.
+
+Final code checks:
+
+```text
+backend: 104 passed, 1 Starlette/httpx deprecation warning, 274.44s
+ruff check .: All checks passed!
+mypy app: Success: no issues found in 57 source files
+frontend npm run typecheck: exit 0
+frontend npm run lint: ✔ No ESLint warnings or errors
+frontend npm test: Test Files 10 passed (10); Tests 23 passed (23)
+frontend npm run build with HTTP_PROXY/HTTPS_PROXY/ALL_PROXY set to 127.0.0.1:9: exit 0; optimized build compiled and all 7 static pages generated without network access
+```
+
+```text
+✓ Compiled successfully in 3.5s
+✓ Generating static pages (7/7)
+○ (Static) prerendered as static content
+ƒ (Dynamic) server-rendered on demand
+```
+
+The Task 7 changes add independent Radar and abuse.ch queues, scheduled wrappers, runtime demo-mode guarding, task registration tests, updated API/schema/product/operations docs, and real-data E2E coverage. No secret value, raw indicator, origin country, victim IP or exploit details were added to this report.

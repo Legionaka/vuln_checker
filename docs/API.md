@@ -164,6 +164,10 @@ values, and source links are returned only for allowlisted official entry hosts.
 indicator URLs, IPs, domains and hashes remain internal to `source_record.payload`; ThreatFox host country
 metadata is removed before storage and neither REST nor SSE returns origin geography.
 
+The live page attributes Radar as `Source: Cloudflare Radar` (CC BY-NC 4.0) and abuse.ch as `Source: abuse.ch`.
+Radar percentages are shares of observed attack traffic; abuse.ch indicators do not provide a target location,
+so their `target_country` is null.
+
 ### `GET /live/stream`
 
 Server-Sent Events use Redis pub/sub so updates reach all API workers. Event types are `signal` and

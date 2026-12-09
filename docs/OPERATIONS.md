@@ -32,18 +32,28 @@ API application logs are JSON lines. HTTP request log entries include the reques
 
 Celery Beat runs KEV every 6 hours, NVD every 30 minutes, GHSA at `GHSA_POLL_INTERVAL_SECONDS` (default 30 minutes), OSV at `OSV_POLL_INTERVAL_SECONDS` (default 60 minutes), and EPSS at `EPSS_POLL_INTERVAL_SECONDS` (default 24 hours). The source-specific workers isolate NVD, GHSA, OSV alias matching and enrichment work so a slow source does not block the others. Ingestion records source health and avoids changing evidence-based status when a source is missing, empty or offline.
 
-NVD pacing reads whether `NVD_API_KEY` is configured at task runtime: 5 requests per 30 seconds without a key or 50 with one. `GITHUB_TOKEN` is optional and its presence is also read at runtime. Keep both values only in `.env` or the deployment secret manager. Never paste them into issue reports or command output. Source attribution, licence notes, limits and polling guidance are maintained in [DATA_SOURCES.md](DATA_SOURCES.md).
+Cloudflare Radar runs on its own `live_radar` queue every `RADAR_POLL_INTERVAL_SECONDS` (default 900 seconds); URLhaus and ThreatFox run on `live_abusech` every `ABUSECH_POLL_INTERVAL_SECONDS` (default 300 seconds). Dedicated `live-radar-worker` and `live-abusech-worker` services prevent either feed from being held behind CVE enrichment or the other live source. Both tasks skip real ingestion while `LIVE_DEMO=true`; the demo writer runs every 30 seconds but writes only when demo mode is enabled. With real feeds enabled, keep `LIVE_DEMO=false` so real and simulated data are never mixed.
+
+NVD pacing reads whether `NVD_API_KEY` is configured at task runtime: 5 requests per 30 seconds without a key or 50 with one. `GITHUB_TOKEN`, `CLOUDFLARE_API_TOKEN` and `ABUSECH_AUTH_KEY` are read at task runtime. Keep credentials only in `.env` or the deployment secret manager. Never paste values into issue reports or command output. Source attribution, licence notes, limits and polling guidance are maintained in [DATA_SOURCES.md](DATA_SOURCES.md).
 
 Manual verification and ingestion maintenance commands are available after the API container is running:
 
 ```sh
 make ingest-live-smoke  # full KEV fetch and NVD last-24-hours smoke run
+make ingest-live-radar-smoke # bounded real Radar run; prints counts only
+make ingest-live-abusech-smoke # URLhaus and one-day ThreatFox run; prints counts only
 make enrich-kev         # admit missing KEV CVEs to targeted NVD enrichment
 make reverify-all       # recompute evidence-derived statuses in batches
 make verify-consistency # audit status/evidence invariants
 ```
 
 `ingest-live-smoke` contacts real source endpoints and is intentionally not part of tests. Tests use recorded fixtures. Do not use it as a health probe.
+
+For abuse.ch, URLhaus returns at most 1,000 recent additions across three days and ThreatFox is queried for one day. A repeat poll is safe and deduplicated by source ID and payload hash. Raw indicator fields remain in internal source records; only generic titles and upstream entry links are public. ThreatFox host country data is discarded because it identifies indicator infrastructure, not a target location. Never print raw records when investigating a task.
+
+To rotate Cloudflare or abuse.ch credentials, change `CLOUDFLARE_API_TOKEN` or `ABUSECH_AUTH_KEY` in `.env` (or the deployment secret manager) and recreate the relevant worker; no credential value belongs in task arguments. Verify only presence (`yes`/`no`) in shared output. If either source is Offline, check `last_attempt_at`, the sanitized `last_error` and retained `last_failure_at`/reason on `/sources`, then check only that source worker's logs. Do not infer that older observations were withdrawn during an outage. The manual smoke commands can verify a credential but contact real endpoints.
+
+Use `make live-demo-on` only for an explicitly synthetic demonstration. It writes labelled demo records and restarts the API/worker/Beat/frontend. Return to real data with `make live-demo-off`; this disables the flag, removes demo rows and restarts those services. The dedicated live workers also check the current flag before each real run.
 
 ## Database backup and restore
 

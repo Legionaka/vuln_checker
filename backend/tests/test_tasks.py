@@ -4,18 +4,22 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.models import Advisory, Cve, EnrichmentAttempt, SourceRecord
 from app.tasks.celery_app import celery_app
 from app.tasks.enrich_kev import MAX_ENRICH_ATTEMPTS, _is_due
 from app.tasks.enrichment_queue import enqueue_nvd_cve_enrichment
 from app.tasks.ingest import (
     _changed_cve_ids,
+    _run_live_ingestion,
     enrich_cve,
     enrich_ghsa_cve,
     enrich_nvd_cve,
     ingest_epss,
     ingest_ghsa,
     ingest_kev,
+    ingest_live_abusech,
+    ingest_live_radar,
     ingest_nvd,
     ingest_osv,
     match_osv_alias,
@@ -35,6 +39,16 @@ def test_beat_schedule_runs_kev_every_six_hours_and_nvd_every_thirty_minutes() -
     assert schedule["ingest-osv-configured-interval"]["schedule"] == 3_600
     assert schedule["ingest-epss-configured-interval"]["task"] == "vulnwatch.ingest_epss"
     assert schedule["ingest-epss-configured-interval"]["schedule"] == 86_400
+    assert (
+        schedule["ingest-live-radar-configured-interval"]["task"]
+        == "vulnwatch.ingest_live_radar"
+    )
+    assert schedule["ingest-live-radar-configured-interval"]["schedule"] == 900
+    assert (
+        schedule["ingest-live-abusech-configured-interval"]["task"]
+        == "vulnwatch.ingest_live_abusech"
+    )
+    assert schedule["ingest-live-abusech-configured-interval"]["schedule"] == 300
 
 
 def test_ingestion_tasks_are_registered_with_celery() -> None:
@@ -47,6 +61,19 @@ def test_ingestion_tasks_are_registered_with_celery() -> None:
     assert enrich_nvd_cve.name == "vulnwatch.enrich_nvd_cve"
     assert enrich_ghsa_cve.name == "vulnwatch.enrich_ghsa_cve"
     assert match_osv_alias.name == "vulnwatch.match_osv_alias"
+    assert ingest_live_radar.name == "vulnwatch.ingest_live_radar"
+    assert ingest_live_abusech.name == "vulnwatch.ingest_live_abusech"
+    assert celery_app.conf.task_routes[ingest_live_radar.name]["queue"] == "live_radar"
+    assert celery_app.conf.task_routes[ingest_live_abusech.name]["queue"] == "live_abusech"
+
+
+def test_real_live_ingestion_tasks_skip_during_demo_mode(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(
+        "app.tasks.ingest.get_runtime_settings",
+        lambda: Settings(live_demo=True),
+    )
+    result = _run_live_ingestion("abusech", lambda _session: None, lambda _stats: {})
+    assert result == {"skipped": "demo_mode"}
 
 
 def test_enrichment_dispatches_source_steps_to_independent_queues(monkeypatch) -> None:  # type: ignore[no-untyped-def]
