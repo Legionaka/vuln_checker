@@ -1,0 +1,15 @@
+{
+  "query_status": "ok",
+  "data": [
+    {
+      "id": "7654321",
+      "ioc": "198.51.100.25",
+      "ioc_type": "ip:port",
+      "threat_type": "botnet_cc",
+      "malware_printable": "TestFamily",
+      "country": "ZZ",
+      "first_seen": "2026-12-09 08:16:00 UTC",
+      "tags": ["fixture"]
+    }
+  ]
+}

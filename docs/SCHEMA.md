@@ -92,7 +92,7 @@ Raw payload per source, per record, with history. A new row is added only when t
 
 **Behaviour:** on a changed payload, in one transaction set `is_current = false` on the old row and insert the new row. On an unchanged payload, only update `source_health`. Verification reads rows where `is_current AND withdrawn_at IS NULL`.
 
-Non-CVE source responses use a null `cve_id`; they remain internal source history and are not returned by public APIs. Radar requests only target-location endpoints, so the retained response contains target-country aggregates and no origin locations.
+Non-CVE source responses use a null `cve_id`; they remain internal source history and are not returned by public APIs. Radar requests only target-location endpoints, so the retained response contains target-country aggregates and no origin locations. abuse.ch indicator values (URLs, IPs, domains and hashes) are retained only in internal `source_record.payload`; public API and SSE signals contain generic indicator wording and a source entry link. Geographic country fields describing indicator hosts are removed before storing the ThreatFox record, and no source origin country is stored.
 
 **Indexes and constraints on `source_record`**
 

@@ -173,7 +173,10 @@ class BaseIngester:
         self,
         url: str,
         *,
+        method: str = "GET",
         params: dict[str, str | int] | None = None,
+        data: dict[str, str | int] | None = None,
+        json_body: dict[str, object] | None = None,
         headers: dict[str, str] | None = None,
         api_key: str | None = None,
     ) -> httpx.Response:
@@ -190,7 +193,14 @@ class BaseIngester:
             self._last_request_at = time.monotonic()
             self._mark_attempt()
             try:
-                response = self.client.get(url, params=params, headers=request_headers)
+                response = self.client.request(
+                    method,
+                    url,
+                    params=params,
+                    data=data,
+                    json=json_body,
+                    headers=request_headers,
+                )
             except httpx.RequestError as exc:
                 if attempt + 1 < self.max_attempts:
                     self._mark_failure(None, type(exc).__name__)
@@ -252,10 +262,21 @@ class BaseIngester:
         params: dict[str, str | int] | None = None,
         headers: dict[str, str] | None = None,
         api_key: str | None = None,
+        method: str = "GET",
+        data: dict[str, str | int] | None = None,
+        json_body: dict[str, object] | None = None,
     ) -> dict[str, Any]:
         """GET a JSON object, using shared retry and source health handling."""
 
-        response = self.fetch_response(url, params=params, headers=headers, api_key=api_key)
+        response = self.fetch_response(
+            url,
+            params=params,
+            headers=headers,
+            api_key=api_key,
+            method=method,
+            data=data,
+            json_body=json_body,
+        )
         try:
             payload = response.json()
         except ValueError as exc:

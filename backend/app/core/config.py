@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     nvd_api_key: str | None = None
     github_token: str | None = None
     cloudflare_api_token: str | None = None
+    abusech_auth_key: str | None = None
+    abusech_poll_interval_seconds: int = Field(default=300, ge=300)
     radar_poll_interval_seconds: int = Field(default=900, ge=60)
     radar_initial_lookback_hours: int = Field(default=24, ge=1, le=168)
     radar_max_buckets_per_run: int = Field(default=96, ge=1, le=672)

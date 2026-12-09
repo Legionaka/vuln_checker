@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("up", "down", "migrate", "test", "lint", "seed", "status", "logs", "enrich-kev", "reverify-all", "verify-consistency", "ingest-live-radar-smoke", "live-demo-on", "live-demo-off")]
+    [ValidateSet("up", "down", "migrate", "test", "lint", "seed", "status", "logs", "enrich-kev", "reverify-all", "verify-consistency", "ingest-live-radar-smoke", "ingest-live-abusech-smoke", "live-demo-on", "live-demo-off")]
     [string]$Task = "up",
     [switch]$AllowFixtureSeed
 )
@@ -70,6 +70,9 @@ switch ($Task) {
     }
     "ingest-live-radar-smoke" {
         Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.ingestion.radar_smoke")
+    }
+    "ingest-live-abusech-smoke" {
+        Invoke-Compose @("exec", "-T", "api", "python", "-m", "app.ingestion.abusech_smoke")
     }
     "live-demo-off" {
         Set-LiveDemo -Enabled $false

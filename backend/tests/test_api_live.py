@@ -1,20 +1,48 @@
 """HTTP-level tests for live source health and window aggregation."""
 
+import ipaddress
+import json
+import re
 from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.v1 import live as live_module
 from app.api.v1.live import _acquire_stream, _parse_last_event_id, _sse, publish_live_event
 from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.core.redis import get_redis
+from app.ingestion.abusech import AbuseChIngester
 from app.main import app
+from app.models import SourceRecord
 from app.models.attack_observation import AttackObservation
 from app.models.live_signal import LiveSignal
 from app.models.source_health import SourceHealth
+
+_INDICATOR_PATTERN = re.compile(
+    r"https?://|(?:\b\d{1,3}\.){3}\d{1,3}\b|"
+    r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b|\b[0-9a-fA-F]{32,}\b"
+)
+_IPV6_CANDIDATE = re.compile(r"(?<![\w:])[0-9A-Fa-f:]{3,}(?![\w:])")
+
+
+def _has_indicator(value: str) -> bool:
+    if _INDICATOR_PATTERN.search(value):
+        return True
+    for candidate in _IPV6_CANDIDATE.findall(value):
+        try:
+            ipaddress.IPv6Address(candidate)
+            return True
+        except ipaddress.AddressValueError:
+            continue
+    return False
 
 
 class FakeRedis:
@@ -56,6 +84,41 @@ class SlotRedis:
     def publish(self, channel: str, message: str) -> int:
         self.published = (channel, message)
         return 1
+
+
+class EventPubSub:
+    """One-message stream fake used to exercise SSE payload sanitization."""
+
+    def __init__(self, message: str) -> None:
+        self.message = message
+        self.sent = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def subscribe(self, _channel: str) -> None:
+        return None
+
+    def get_message(self, **_kwargs: object):
+        if self.sent:
+            return None
+        self.sent = True
+        return {"data": self.message}
+
+
+class EventRedis(FakeRedis):
+    def __init__(self, message: str) -> None:
+        super().__init__()
+        self.message = message
+
+    def eval(self, *_args: object) -> int:
+        return 1
+
+    def pubsub(self) -> EventPubSub:
+        return EventPubSub(self.message)
 
 
 @pytest.fixture
@@ -205,3 +268,102 @@ def test_sse_format_replay_cursor_and_three_stream_lease_cap() -> None:
     channel, message = redis_client.published
     assert channel == "vulnwatch:live:events"
     assert '"event":"source_state"' in message
+
+
+def test_fixture_indicators_are_safe_on_every_live_endpoint(
+    live_client, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Raw indicator values stay in source_record and never reach REST or SSE."""
+    monkeypatch.setattr(
+        "app.ingestion.abusech.get_runtime_settings",
+        lambda: Settings(abusech_auth_key="fixture-key"),
+    )
+    fixture_dir = Path(__file__).parent / "fixtures"
+
+    responses = {
+        "urlhaus": json.loads(
+            (fixture_dir / "urlhaus_recent.json").read_text(encoding="utf-8")
+        ),
+        "threatfox": json.loads(
+            (fixture_dir / "threatfox_recent.json").read_text(encoding="utf-8")
+        ),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        key = "urlhaus" if request.url.host == "urlhaus-api.abuse.ch" else "threatfox"
+        return httpx.Response(200, json=responses[key])
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    AbuseChIngester(db_session, client=client, sleeper=lambda _: None).run()
+    client.close()
+    assert db_session.scalar(select(SourceRecord.id).where(SourceRecord.source == "abusech"))
+
+    api_client, _ = live_client
+    paths = (
+        "/api/v1/live/sources",
+        "/api/v1/live/hotspots",
+        "/api/v1/live/hotspots/DE",
+        "/api/v1/live/signals",
+    )
+    bodies = [api_client.get(path).json() for path in paths]
+
+    signals = bodies[-1]["items"]
+    signal = next(item for item in signals if item["source"] == "abusech")
+    event = {"event": "signal", "data": signal, "id": signal["id"]}
+    stream_redis = EventRedis(json.dumps(event, separators=(",", ":")))
+    @contextmanager
+    def session_context():
+        yield db_session
+
+    monkeypatch.setattr(live_module, "SessionLocal", lambda: session_context())
+    from app.core.redis import get_redis
+    from app.main import app
+
+    app.dependency_overrides[get_redis] = lambda: stream_redis
+    try:
+        with api_client.stream("GET", "/api/v1/live/stream") as response:
+            assert response.status_code == 200
+            lines = []
+            for line in response.iter_lines():
+                lines.append(line)
+                if line.startswith("data:") and '"signal_type"' in line:
+                    break
+        bodies.append(
+            {
+                "sse": [
+                    json.loads(line.removeprefix("data: "))
+                    for line in lines
+                    if line.startswith("data: ")
+                ]
+            }
+        )
+    finally:
+        app.dependency_overrides[get_redis] = lambda: live_client[0]
+
+    def visible_strings(value: object, key: str | None = None) -> list[str]:
+        if isinstance(value, dict):
+            return [
+                text
+                for child_key, child in value.items()
+                for text in visible_strings(child, child_key)
+            ]
+        if isinstance(value, list):
+            return [text for child in value for text in visible_strings(child, key)]
+        if isinstance(
+            value, str
+        ) and key not in {
+            "reference_url",
+            "attribution",
+            "source",
+            "source_name",
+            "name",
+            "licence",
+        }:
+            return [value]
+        if isinstance(value, str):
+            return []
+        return []
+
+    for body in bodies:
+        content = " ".join(visible_strings(body))
+        assert not _has_indicator(content)

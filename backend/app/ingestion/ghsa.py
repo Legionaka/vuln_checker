@@ -217,7 +217,10 @@ class GhsaIngester(BaseIngester):
         self,
         url: str,
         *,
+        method: str = "GET",
         params: dict[str, str | int] | None = None,
+        data: dict[str, str | int] | None = None,
+        json_body: dict[str, object] | None = None,
         headers: dict[str, str] | None = None,
         api_key: str | None = None,
     ) -> httpx.Response:

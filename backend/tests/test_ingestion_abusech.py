@@ -1,0 +1,107 @@
+"""Recorded-fixture tests for URLhaus and ThreatFox ingestion."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.ingestion.abusech as abusech_module
+from app.core.config import Settings
+from app.ingestion.abusech import AbuseChIngester
+from app.models import Cve, LiveSignal, SourceHealth, SourceRecord
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _read(name: str) -> dict[str, Any]:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def test_abusech_ingestion_keeps_indicators_internal_and_is_idempotent(
+    db_session: Session, monkeypatch: Any
+) -> None:
+    urlhaus = _read("urlhaus_recent.json")
+    threatfox = _read("threatfox_recent.json")
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.headers["Auth-Key"] == "fixture-key"
+        if request.url.host == "urlhaus-api.abuse.ch":
+            assert request.url.path == "/v1/urls/recent/limit/1000/"
+            return httpx.Response(200, json=urlhaus)
+        assert request.url.host == "threatfox-api.abuse.ch"
+        assert request.method == "POST"
+        assert json.loads(request.content) == {"query": "get_iocs", "days": 1}
+        return httpx.Response(200, json=threatfox)
+
+    monkeypatch.setattr(
+        abusech_module,
+        "get_runtime_settings",
+        lambda: Settings(abusech_auth_key="fixture-key"),
+    )
+    db_session.add(Cve(id="CVE-2025-12345"))
+    db_session.flush()
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    stats = AbuseChIngester(db_session, client=client, sleeper=lambda _: None).run()
+    assert stats.urlhaus_fetched == stats.urlhaus_new == 1
+    assert stats.threatfox_fetched == stats.threatfox_new == 1
+    assert stats.signals_created == 2
+    records = db_session.scalars(
+        select(SourceRecord).where(SourceRecord.source == "abusech")
+    ).all()
+    assert len(records) == 2
+    threatfox_record = next(
+        record for record in records if record.external_id.startswith("threatfox:")
+    )
+    assert "country" not in threatfox_record.payload
+    assert "ioc" in threatfox_record.payload
+    urlhaus_signal = db_session.scalar(
+        select(LiveSignal).where(LiveSignal.external_id == "urlhaus:1234567")
+    )
+    assert urlhaus_signal is not None
+    assert urlhaus_signal.cve_id == "CVE-2025-12345"
+    assert urlhaus_signal.target_country is None
+    assert urlhaus_signal.title == "A malware distribution indicator was reported"
+    assert urlhaus_signal.reference_url == "https://urlhaus.abuse.ch/url/1234567/"
+    threatfox_signal = db_session.scalar(
+        select(LiveSignal).where(LiveSignal.external_id == "threatfox:7654321")
+    )
+    assert threatfox_signal is not None
+    assert threatfox_signal.signal_type == "c2_indicator"
+    assert threatfox_signal.target_country is None
+    assert threatfox_signal.reference_url == "https://threatfox.abuse.ch/ioc/7654321/"
+
+    second = AbuseChIngester(db_session, client=client, sleeper=lambda _: None).run()
+    assert second.urlhaus_unchanged == second.threatfox_unchanged == 1
+    assert second.signals_created == 0
+    assert len(requests) == 4
+    assert db_session.get(SourceHealth, "abusech").last_success_at is not None
+    client.close()
+
+
+def test_one_abusech_feed_failure_does_not_block_the_other(
+    db_session: Session, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(
+        abusech_module,
+        "get_runtime_settings",
+        lambda: Settings(abusech_auth_key="fixture-key"),
+    )
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(503)
+            if request.url.host == "urlhaus-api.abuse.ch"
+            else httpx.Response(200, json=_read("threatfox_recent.json"))
+        )
+    )
+    ingester = AbuseChIngester(db_session, client=client, sleeper=lambda _: None)
+    stats = ingester.run()
+    assert stats.urlhaus_error == "SourceFetchError"
+    assert stats.threatfox_new == 1
+    assert db_session.get(SourceHealth, "abusech").last_success_at is not None
+    client.close()

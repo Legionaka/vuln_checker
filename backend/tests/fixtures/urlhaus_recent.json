@@ -1,0 +1,15 @@
+{
+  "query_status": "ok",
+  "urls": [
+    {
+      "id": "1234567",
+      "urlhaus_reference": "https://urlhaus.abuse.ch/url/1234567/",
+      "url": "https://malware.example.test/dropper.bin",
+      "host": "malware.example.test",
+      "url_status": "online",
+      "date_added": "2026-12-09 08:15:00 UTC",
+      "threat": "malware_download",
+      "tags": ["fixture", "CVE-2025-12345"]
+    }
+  ]
+}

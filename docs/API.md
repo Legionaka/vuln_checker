@@ -160,7 +160,9 @@ country. An empty aggregate returns value zero and empty `by_type` and `signals`
 
 Returns 1–100 latest sanitized signals. Each item contains its source name and attribution, age, target
 country (if supplied), optional existing CVE link and source entry link. Titles are scrubbed of raw indicator
-values, and source links are returned only for allowlisted official entry hosts.
+values, and source links are returned only for allowlisted official entry hosts. For URLhaus and ThreatFox,
+indicator URLs, IPs, domains and hashes remain internal to `source_record.payload`; ThreatFox host country
+metadata is removed before storage and neither REST nor SSE returns origin geography.
 
 ### `GET /live/stream`
 
