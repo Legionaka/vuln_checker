@@ -81,12 +81,33 @@ class RadarIngester(BaseIngester):
 
         now = datetime.now(UTC)
         end = _floor_bucket(now)
-        cursor = self._next_bucket(end)
+        history_start = _floor_bucket(
+            end - timedelta(hours=self.initial_lookback_hours)
+        )
+        required_buckets = int(
+            self.initial_lookback_hours * 3600 / BUCKET_SECONDS
+        )
+        known_buckets = self._known_buckets()
+        covered_buckets = sum(
+            all(
+                history_start + timedelta(seconds=BUCKET_SECONDS * offset)
+                in known_buckets[attack_type]
+                for attack_type in ENDPOINTS
+            )
+            for offset in range(required_buckets)
+        )
+        backfill = covered_buckets < required_buckets
+        cursor = history_start if backfill else self._next_bucket(end)
         windows: list[tuple[datetime, datetime, dict[str, dict[str, Any]]]] = []
         latest_source_update: datetime | None = None
         processed = 0
 
         while cursor < end and processed < self.max_buckets:
+            if backfill and all(
+                cursor in known_buckets[attack_type] for attack_type in ENDPOINTS
+            ):
+                cursor += timedelta(seconds=BUCKET_SECONDS)
+                continue
             bucket_end = cursor + timedelta(seconds=BUCKET_SECONDS)
             payloads: dict[str, dict[str, Any]] = {}
             for attack_type, url in ENDPOINTS.items():
@@ -113,6 +134,8 @@ class RadarIngester(BaseIngester):
                 ):
                     latest_source_update = source_updated
             windows.append((cursor, bucket_end, payloads))
+            for attack_type in ENDPOINTS:
+                known_buckets[attack_type].add(cursor)
             cursor = bucket_end
             processed += 1
 
@@ -139,6 +162,25 @@ class RadarIngester(BaseIngester):
         health.state = calculate_source_state(health, fetched_at)
         self.session.commit()
         return self.radar_stats
+
+    def _known_buckets(self) -> dict[str, set[datetime]]:
+        """Return current stored bucket starts by attack layer."""
+        known: dict[str, set[datetime]] = {}
+        for attack_type in ENDPOINTS:
+            external_ids = self.session.scalars(
+                select(SourceRecord.external_id).where(
+                    SourceRecord.source == SOURCE,
+                    SourceRecord.is_current.is_(True),
+                    SourceRecord.external_id.like(f"radar:{attack_type}:%"),
+                )
+            ).all()
+            known[attack_type] = {
+                bucket
+                for external_id in external_ids
+                if (bucket := _parse_external_bucket(external_id))
+                != datetime.min.replace(tzinfo=UTC)
+            }
+        return known
 
     def _next_bucket(self, end: datetime) -> datetime:
         maxima: list[str | None] = []

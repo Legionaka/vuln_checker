@@ -3,7 +3,6 @@
 import json
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,7 @@ from sqlalchemy.orm import Session
 import app.ingestion.radar as radar_module
 from app.core.config import Settings
 from app.ingestion.base import BaseIngester
-from app.ingestion.radar import ENDPOINTS, RadarIngester
+from app.ingestion.radar import RadarIngester
 from app.models import AttackObservation, LiveSignal, SourceHealth, SourceRecord
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -50,21 +49,8 @@ def test_radar_ingestion_keeps_target_aggregates_and_is_idempotent(
     )
     current = datetime.now(UTC)
     floor = current.replace(minute=current.minute // 15 * 15, second=0, microsecond=0)
-    previous_bucket = floor - timedelta(minutes=30)
-    for attack_type in ENDPOINTS:
-        payload = {"bucket_start": previous_bucket.isoformat()}
-        db_session.add(
-            SourceRecord(
-                source="cloudflare_radar",
-                family="live",
-                external_id=f"radar:{attack_type}:{previous_bucket.isoformat()}",
-                cve_id=None,
-                payload=payload,
-                content_hash=sha256(json.dumps(payload).encode()).hexdigest(),
-                fetched_at=previous_bucket,
-                is_current=True,
-            )
-        )
+    history_start = floor - timedelta(hours=24)
+    previous_bucket = history_start - timedelta(minutes=15)
     db_session.add(
         AttackObservation(
             source="cloudflare_radar",
@@ -81,23 +67,32 @@ def test_radar_ingestion_keeps_target_aggregates_and_is_idempotent(
     db_session.flush()
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    ingester = RadarIngester(db_session, client=client, sleeper=lambda _: None, max_buckets=1)
+    ingester = RadarIngester(
+        db_session,
+        client=client,
+        sleeper=lambda _: None,
+        initial_lookback_hours=24,
+        max_buckets=1,
+    )
     stats = ingester.run()
     assert stats.requests == 2
     assert stats.buckets == 1
     assert stats.observations_new == 4
     assert stats.signals_created == 1
     assert all("target" in url and "origin" not in url for url in request_urls)
+    assert httpx.URL(request_urls[0]).params["dateStart"] == history_start.isoformat().replace(
+        "+00:00", "Z"
+    )
     assert db_session.scalar(
         select(func.count()).select_from(SourceRecord).where(
             SourceRecord.source == "cloudflare_radar", SourceRecord.cve_id.is_(None)
         )
-    ) == 4
+    ) == 2
     assert db_session.scalar(
         select(AttackObservation).where(
             AttackObservation.attack_type == "network_layer",
             AttackObservation.target_country == "DE",
-            AttackObservation.bucket_start == floor - timedelta(minutes=15),
+            AttackObservation.bucket_start == history_start,
         )
     ).value == 20
     signal = db_session.scalar(select(LiveSignal).where(LiveSignal.source == "cloudflare_radar"))
@@ -110,15 +105,23 @@ def test_radar_ingestion_keeps_target_aggregates_and_is_idempotent(
 
     count_before = db_session.scalar(select(func.count()).select_from(AttackObservation))
     next_stats = RadarIngester(
-        db_session, client=client, sleeper=lambda _: None, max_buckets=1
+        db_session,
+        client=client,
+        sleeper=lambda _: None,
+        initial_lookback_hours=24,
+        max_buckets=1,
     ).run()
-    assert next_stats.requests == 0
-    assert db_session.scalar(select(func.count()).select_from(AttackObservation)) == count_before
+    assert next_stats.requests == 2
+    assert next_stats.buckets == 1
+    assert (
+        db_session.scalar(select(func.count()).select_from(AttackObservation))
+        == count_before + 4
+    )
     assert db_session.scalar(select(func.count()).select_from(LiveSignal)) == 1
 
     changed_payload = deepcopy(layer3)
     changed_payload["result"]["meta"]["lastUpdated"] = "1900-01-01T00:00:00Z"
-    bucket_start = floor - timedelta(minutes=15)
+    bucket_start = history_start
     ingester._store_response("network_layer", bucket_start, changed_payload, current)
     ingester._store_response("network_layer", bucket_start, layer3, current)
     db_session.flush()

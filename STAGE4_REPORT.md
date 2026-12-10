@@ -354,3 +354,86 @@ Focused test output:
 backend: 9 passed, 1 StarletteDeprecationWarning in 17.41s
 frontend: Test Files 1 passed (1); Tests 2 passed (2)
 ```
+
+## Review item 2: bounded Radar 24-hour backfill
+
+Before the backfill, the aligned coverage check found 59 complete layer pairs in the rolling 24-hour window. The Radar ingester now checks current source-record bucket IDs by layer, fills missing pairs oldest first, and skips complete pairs. The configured bound remains 96 buckets per run; every fetched bucket has two requests paced one second apart.
+
+`make ingest-live-radar-smoke` could not run in this PowerShell environment because GNU Make is not installed (`make : The term 'make' is not recognized...`). I ran the Make target's exact command directly instead:
+
+```text
+docker compose exec -T api python -m app.ingestion.radar_smoke
+{"buckets": 36, "observations_changed": 0, "observations_new": 320, "observations_unchanged": 0, "requests": 72, "signals_created": 39, "source_records_changed": 0, "source_records_new": 72, "source_records_unchanged": 0}
+```
+
+The post-run aligned-bucket query found no missing bucket in the 24-hour window. Query output for the complete pairs (the query window was evaluated at 08:06 UTC, so the oldest aligned bucket is just outside the exact rolling 24-hour boundary):
+
+```text
+ complete_bucket_pairs_last_24h |    oldest_complete     |       newest_complete
+--------------------------------+------------------------+------------------------
+                             95 | 2026-12-09 08:15:00+00 | 2026-12-10 07:45:00+00
+(1 row)
+
+ bucket
+--------
+(0 rows)
+```
+
+The smoke command fetched 36 absent bucket pairs and stored 72 layer responses. The current database now contains this many observations by layer:
+
+```text
+    attack_type    | buckets | observations
+-------------------+---------+--------------
+ application_layer |     126 |          630
+ network_layer     |     124 |          620
+(2 rows)
+```
+
+Observation counts by layer and target country:
+
+```text
+    attack_type    | target_country | observations
+-------------------+----------------+--------------
+ application_layer | CA             |          126
+ application_layer | CW             |            8
+ application_layer | DE             |            7
+ application_layer | FR             |            8
+ application_layer | GB             |          126
+ application_layer | HK             |            4
+ application_layer | IL             |           99
+ application_layer | MY             |          126
+ application_layer | US             |          126
+ network_layer     | BG             |            9
+ network_layer     | BR             |           48
+ network_layer     | CA             |            2
+ network_layer     | CN             |          113
+ network_layer     | CY             |           15
+ network_layer     | DE             |            7
+ network_layer     | ES             |            6
+ network_layer     | FI             |            7
+ network_layer     | GB             |            4
+ network_layer     | GE             |            4
+ network_layer     | GT             |           12
+ network_layer     | HK             |          124
+ network_layer     | IN             |            8
+ network_layer     | JP             |            1
+ network_layer     | KR             |            9
+ network_layer     | MY             |            4
+ network_layer     | PH             |           48
+ network_layer     | SE             |            4
+ network_layer     | SG             |            4
+ network_layer     | TW             |           62
+ network_layer     | US             |          124
+ network_layer     | VN             |            5
+(31 rows)
+```
+
+The cumulative Radar `traffic_change` signal count after the run is 120, up from 81 before it. This run created 39 signals. The rule is an absolute difference of at least 5 percentage points in a country's share between adjacent buckets; it is not a relative 5% change. Changes below that threshold intentionally create no signal. Cloudflare documents a 1,200 request per five-minute global limit; the 72-request run at one request per second stayed below that limit.
+
+Focused verification after the backfill:
+
+```text
+All checks passed!
+..                                                                       [100%]
+2 passed in 4.76s
+```
