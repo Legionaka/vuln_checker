@@ -647,3 +647,61 @@ Tests  25 passed (25)
 > tsc --noEmit && tsc --project tsconfig.e2e.json --noEmit
 ✔ No ESLint warnings or errors
 ```
+
+## Review item 8: full committed-tree verification
+
+The full backend suite, Ruff, mypy, frontend unit tests, TypeScript checks and lint ran against commit `7077240` plus the mobile E2E wait adjustment below. The summary lines were:
+
+```text
+================== 111 passed, 1 warning in 116.01s (0:01:56) ==================
+All checks passed!
+Success: no issues found in 57 source files
+Test Files  11 passed (11)
+Tests  25 passed (25)
+> tsc --noEmit && tsc --project tsconfig.e2e.json --noEmit
+✔ No ESLint warnings or errors
+```
+
+The first full browser run exposed two test timing/mode issues: the mobile feed was still loading when the default five-second assertion expired, and Live was checked without enabling its real-source assertions. The feed assertion now allows 30 seconds, matching the page-load checks. The complete suite was rerun with `PLAYWRIGHT_REQUIRE_REAL=true` against the running Compose app:
+
+```text
+Running 15 tests using 1 worker
+AXE live-375: {"violations":0,"details":[]}
+AXE live-detail-375: {"violations":0,"details":[]}
+AXE live-768: {"violations":0,"details":[]}
+AXE live-detail-768: {"violations":0,"details":[]}
+AXE live-1280: {"violations":0,"details":[]}
+AXE live-detail-1280: {"violations":0,"details":[]}
+AXE feed-375: {"violations":0,"details":[]}
+AXE feed-768: {"violations":0,"details":[]}
+AXE feed-1280: {"violations":0,"details":[]}
+AXE cve-375: {"violations":0,"details":[]}
+AXE cve-768: {"violations":0,"details":[]}
+AXE cve-1280: {"violations":0,"details":[]}
+AXE sources-375: {"violations":0,"details":[]}
+AXE sources-768: {"violations":0,"details":[]}
+AXE sources-1280: {"violations":0,"details":[]}
+AXE changelog-375: {"violations":0,"details":[]}
+AXE changelog-768: {"violations":0,"details":[]}
+AXE changelog-1280: {"violations":0,"details":[]}
+15 passed (2.5m)
+```
+
+Each page/viewport has keyboard navigation and visible-focus checks. Live also checks keyboard map selection and the selected-country detail state. Axe ran with color contrast enabled and reported zero violations in every tested state.
+
+The offline production build ran in a Docker container with `--network none` (Compose `run` rejected its `--network` option, so the equivalent direct container command was used):
+
+```text
+✓ Compiled successfully in 60s
+Linting and checking validity of types ...
+✓ Generating static pages (7/7)
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /changelog
+├ ƒ /cve/[id]
+├ ○ /live
+└ ○ /sources
+```
+
+The reproducible E2E feed wait adjustment is in `frontend/e2e/stage3.spec.ts`. The five requested viewport-crop screenshots are generated separately under `docs/screenshots/` and are recorded under review item 9 after capture.

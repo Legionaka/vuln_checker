@@ -63,7 +63,7 @@ for (const entry of pages) {
         await page.keyboard.press("Space");
         await expect(statusFilter).toHaveAttribute("aria-pressed", "false");
         if (width < 768) await page.getByText("Filters (0)").click();
-        await expect(page.getByRole("region", { name: "Vulnerability feed" })).toHaveAttribute("aria-busy", "false");
+        await expect(page.getByRole("region", { name: "Vulnerability feed" })).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
         const row = page.locator("a.feed-row").first();
         await tabUntilFocused(page, row);
         await expect(row).toBeFocused();
