@@ -358,6 +358,10 @@ h1, h2, h3, p { margin-top: 0; }
   .live-map-heading { align-items: flex-start; }
   .live-map-heading-copy { width: 100%; align-items: flex-start; flex-direction: column; gap: var(--space-xs); }
   .live-window-control { width: 100%; grid-template-columns: minmax(0, 1fr); }
+  .type-breakdown li { display: flex; flex-direction: column; align-items: stretch; }
+  .type-breakdown li > span { min-width: 0; overflow-wrap: anywhere; }
+  .type-breakdown li > span:nth-child(2) { text-align: left; }
+  .type-breakdown .type-bar { width: 100%; }
   .signal-list li { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
   .signal-description { grid-row: 1; }
   .signal-meta { grid-row: 2; }

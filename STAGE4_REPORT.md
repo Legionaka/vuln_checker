@@ -705,3 +705,45 @@ Route (app)
 ```
 
 The reproducible E2E feed wait adjustment is in `frontend/e2e/stage3.spec.ts`. The five requested viewport-crop screenshots are generated separately under `docs/screenshots/` and are recorded under review item 9 after capture.
+
+## Review item 9: requested real-data viewport crops
+
+The screenshots below are viewport crops, not full-page captures. The Playwright capture test confirmed the demo ribbon was absent, demo-only source rows were hidden, and the Live map used stored Cloudflare Radar observations. The Live top screenshot selects a 24-hour window so actual observations are visible; the details screenshot has a selected US point.
+
+| View | File | Dimensions |
+|---|---|---:|
+| Live, selected country | `docs/screenshots/live-1280x900-country-selected.png` | 1280 × 900 |
+| Live, top of page | `docs/screenshots/live-375x812-top.png` | 375 × 812 |
+| Live, details open | `docs/screenshots/live-375x812-details-open.png` | 375 × 812 |
+| Feed, top of page | `docs/screenshots/feed-375x812-top.png` | 375 × 812 |
+| Sources | `docs/screenshots/sources-1280x900.png` | 1280 × 900 |
+
+Screenshot QA revealed that the two layer labels in the mobile country detail could overlap. At widths up to 600px they now stack vertically, with a Playwright geometry assertion covering the label, percentage and bar positions. The Live source-health list hides demo-only source rows while demo mode is off.
+
+The screenshot capture test passed:
+
+```text
+ok 1 e2e\\review-screenshots.spec.ts:7:5 › capture requested real-data viewport crops (50.4s)
+1 passed (1.0m)
+```
+
+After these final responsive changes, the full browser suite was rerun by itself against the Compose app with real-source assertions enabled:
+
+```text
+15 passed (3.6m)
+```
+
+All 18 axe page/state checks again reported `{"violations":0,"details":[]}` with color contrast enabled. Frontend Vitest reported 25 passing tests; TypeScript checks and lint passed. The source feed workers were stopped after capture as requested, so displayed source freshness advances normally and may become delayed/offline until those services are started again.
+
+Final offline production build after the responsive changes, with Docker networking disabled and the Compose stack stopped to avoid sharing `.next` with the dev server:
+
+```text
+✓ Compiled successfully in 47s
+Linting and checking validity of types ...
+✓ Generating static pages (7/7)
+├ ○ /_not-found
+├ ○ /changelog
+├ ƒ /cve/[id]
+├ ○ /live
+└ ○ /sources
+```

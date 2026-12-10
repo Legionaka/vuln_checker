@@ -51,6 +51,9 @@ function sourceHome(source: string): string | null {
 
 export default function LiveMap({ initialData }: Props) {
   const [data, setData] = useState(initialData);
+  const visibleSources = data.demo_data
+    ? data.sources
+    : data.sources.filter((source) => !source.source.startsWith("demo_"));
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<LiveCountryDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -275,9 +278,9 @@ export default function LiveMap({ initialData }: Props) {
         <div className="live-aside">
           <section className="live-card" aria-labelledby="source-heading">
             <h2 id="source-heading">Feed status</h2>
-            {data.sources.length ? (
+            {visibleSources.length ? (
               <ul className="live-source-list">
-                {data.sources.map((source) => (
+                {visibleSources.map((source) => (
                   <li key={source.source}>
                     <span className={`source-marker source-${source.state}`} aria-hidden="true">{sourceSymbol(source.state, source.state_label)}</span>
                     <span className="source-name">{source.name}</span>
