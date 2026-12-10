@@ -554,3 +554,17 @@ All checks passed!
 16 passed, 1 warning in 9.50s
 Success: no issues found in 3 source files
 ```
+
+## Review item 5: live data retention boundaries
+
+The existing daily retention task deletes observations only when `bucket_start < now - 30 days` and signals only when `observed_at < now - 14 days`. I expanded the fixture to cover 29, 30 and 31 days for both real and demo observation sources, and 13, 14 and 15 days for real and demo signal sources. Rows exactly on the cutoff remain because the delete comparison is strictly less-than.
+
+Focused verification output:
+
+```text
+All checks passed!
+.                                                                        [100%]
+1 passed in 3.82s
+```
+
+The test asserts the task reports exactly 2 expired observations and 2 expired signals, then verifies the remaining rows include the exact 30-day and 14-day boundaries and both real and demo sources.
