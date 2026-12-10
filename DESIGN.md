@@ -337,7 +337,7 @@ The timeline inside the evidence panel is a true sequence (events in time order)
 │  │ Observed attacks       Observation window [1h]   │  │ ● Cloudflare Radar  Live, 12s    │ │
 │  │  light points sized by volume, fading with age     │  │ ● abuse.ch          Delayed, 14m │ │
 │  └────────────────────────────────────────────────────┘  │ Most observed targets (bars)     │ │
-│  Latest signals (list of signal-rows)                    └──────────────────────────────────┘ │
+│  Latest signals [All] [Cloudflare Radar] [abuse.ch]      └──────────────────────────────────┘ │
 │  description | target country · source · age                                                     │
 └────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -461,4 +461,4 @@ Plain language, sentence case, active voice. Name things by what the person unde
 - The VulnWatch logo and mark are still to be designed. A simple radial or crosshair-style glyph beside the wordmark would echo the source language without copying it.
 - Dark mode for the whole app is out of scope. Only evidence surfaces are dark.
 - Data tables for the public API docs and dashboard charts are not specified yet.
-- The prototype's signals are simulated per-event records. Real feeds are aggregated (Cloudflare Radar gives country-level time series) or indicator-based (abuse.ch), so production signal rows read like aggregates, for example "Elevated application-layer attack traffic toward Germany, source: Cloudflare Radar". Every live source also needs a licence check; see docs/DATA_SOURCES.md.
+- The prototype's signals are simulated per-event records. Real feeds are aggregated (Cloudflare Radar gives country-level time series) or indicator-based (abuse.ch). abuse.ch display signals summarize each source and signal type per 15-minute bucket, with a separate daily signal for each known tagged CVE; the page filters by source. Raw indicators stay internal in `source_record.payload`. Every live source also needs a licence check; see docs/DATA_SOURCES.md.

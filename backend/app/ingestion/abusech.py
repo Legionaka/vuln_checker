@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, NoReturn
 
 from sqlalchemy import select
@@ -46,6 +46,8 @@ class AbuseChIngester(BaseIngester):
         self._auth_header: dict[str, str] = {}
         self.abusech_stats = AbuseChStats()
         self._latest_published: datetime | None = None
+        self._touched_buckets: set[tuple[str, str, datetime]] = set()
+        self._linked_cves: set[str] = set()
 
     def run(self) -> AbuseChStats:
         """Run both feeds; one feed's failure does not block the other."""
@@ -66,17 +68,18 @@ class AbuseChIngester(BaseIngester):
         if self.abusech_stats.urlhaus_error and self.abusech_stats.threatfox_error:
             raise SourceFetchError("Both abuse.ch feeds failed.")
 
+        for provider, signal_type, bucket_start in sorted(self._touched_buckets):
+            self._upsert_bucket_summary(provider, signal_type, bucket_start)
+        for cve_id in sorted(self._linked_cves):
+            self._upsert_cve_signal(cve_id)
+
         self.mark_success(self._latest_published)
         return self.abusech_stats
 
     def _fetch_urlhaus(self) -> None:
-        payload = self.fetch_json(
-            URLHAUS_URL, headers=self._auth_header
-        )
+        payload = self.fetch_json(URLHAUS_URL, headers=self._auth_header)
         rows = payload.get("urls")
-        if payload.get("query_status") not in {"ok", "no_results"} or not isinstance(
-            rows, list
-        ):
+        if payload.get("query_status") not in {"ok", "no_results"} or not isinstance(rows, list):
             self._invalid_response("URLhaus")
         for item in rows:
             if not isinstance(item, dict):
@@ -92,9 +95,7 @@ class AbuseChIngester(BaseIngester):
             headers=self._auth_header,
         )
         rows = payload.get("data", [])
-        if payload.get("query_status") not in {"ok", "no_result"} or not isinstance(
-            rows, list
-        ):
+        if payload.get("query_status") not in {"ok", "no_result"} or not isinstance(rows, list):
             self._invalid_response("ThreatFox")
         for item in rows:
             if not isinstance(item, dict):
@@ -178,59 +179,141 @@ class AbuseChIngester(BaseIngester):
                     is_current=True,
                 )
             )
-        self._create_signal(provider, str(raw_id), item, published_at)
-
-    def _create_signal(
-        self, provider: str, source_id: str, item: dict[str, Any], published_at: datetime | None
-    ) -> None:
-        signal_id = f"{provider}:{source_id}"
-        if self.session.scalar(
-            select(LiveSignal.id).where(
-                LiveSignal.source == SOURCE, LiveSignal.external_id == signal_id
-            )
-        ) is not None:
-            return
-
-        cve_id = _linked_cve(self.session, item.get("tags"))
-        is_c2 = provider == "threatfox" and "botnet_cc" in str(
-            item.get("threat_type", "")
-        ).lower()
+        observed = datetime.now(UTC)
+        bucket = observed.replace(minute=(observed.minute // 15) * 15, second=0, microsecond=0)
+        is_c2 = provider == "threatfox" and "botnet_cc" in str(item.get("threat_type", "")).lower()
         signal_type = "c2_indicator" if is_c2 else "malware_indicator"
+        self._touched_buckets.add((provider, signal_type, bucket))
+        self._linked_cves.update(_linked_cves(self.session, item.get("tags")))
+
+    def _upsert_bucket_summary(
+        self, provider: str, signal_type: str, bucket_start: datetime
+    ) -> None:
+        bucket_end = bucket_start + timedelta(minutes=15)
+        records = self.session.scalars(
+            select(SourceRecord).where(
+                SourceRecord.source == SOURCE,
+                SourceRecord.external_id.like(f"{provider}:%"),
+                SourceRecord.is_current.is_(True),
+                SourceRecord.fetched_at >= bucket_start,
+                SourceRecord.fetched_at < bucket_end,
+            )
+        ).all()
+        matching = [
+            row
+            for row in records
+            if (
+                row.external_id.startswith("threatfox:")
+                and "botnet_cc" in str(row.payload.get("threat_type", "")).lower()
+            )
+            == (signal_type == "c2_indicator")
+        ]
+        if not matching:
+            return
+        provider_name = "URLhaus" if provider == "urlhaus" else "ThreatFox"
+        families: dict[str, int] = {}
+        for row in matching:
+            payload = row.payload
+            candidates = payload.get("malware_printable") or payload.get("malware")
+            if isinstance(candidates, str):
+                for family in candidates.split(","):
+                    value = _safe_family(family)
+                    if value:
+                        families[value] = families.get(value, 0) + 1
+        top_families = sorted(families.items(), key=lambda item: (-item[1], item[0]))[:3]
+        family_text = (
+            "; Most reported families: "
+            + ", ".join(f"{name} ({count})" for name, count in top_families)
+            if top_families
+            else ""
+        )
+        category = (
+            "command-and-control indicators"
+            if signal_type == "c2_indicator"
+            else ("malware distribution URLs" if provider == "urlhaus" else "malware indicators")
+        )
         title = (
-            "A command-and-control indicator was reported"
-            if is_c2
-            else "A malware distribution indicator was reported"
+            f"{len(matching)} new {category} reported by {provider_name} "
+            f"in the last 15 minutes{family_text}."
         )
-        reference = (
-            f"https://urlhaus.abuse.ch/url/{source_id}/"
-            if provider == "urlhaus"
-            else f"https://threatfox.abuse.ch/ioc/{source_id}/"
-        )
-        self.session.add(
-            LiveSignal(
-                source=SOURCE,
-                external_id=signal_id,
-                signal_type=signal_type,
-                title=title,
-                target_country=None,
-                cve_id=cve_id,
-                reference_url=reference,
-                observed_at=published_at or datetime.now(UTC),
-                fetched_at=datetime.now(UTC),
+        external_id = f"{provider}:{signal_type}:{bucket_start.isoformat()}"
+        existing = self.session.scalar(
+            select(LiveSignal).where(
+                LiveSignal.source == SOURCE, LiveSignal.external_id == external_id
             )
         )
-        self.abusech_stats.signals_created += 1
+        if existing is None:
+            self.session.add(
+                LiveSignal(
+                    source=SOURCE,
+                    external_id=external_id,
+                    signal_type=signal_type,
+                    title=title,
+                    target_country=None,
+                    cve_id=None,
+                    reference_url="https://urlhaus.abuse.ch/"
+                    if provider == "urlhaus"
+                    else "https://threatfox.abuse.ch/",
+                    observed_at=bucket_start,
+                    fetched_at=datetime.now(UTC),
+                )
+            )
+            self.abusech_stats.signals_created += 1
+        else:
+            existing.title = title
+            existing.fetched_at = datetime.now(UTC)
+            existing.observed_at = bucket_start
+
+    def _upsert_cve_signal(self, cve_id: str) -> None:
+        day = datetime.now(UTC).date().isoformat()
+        external_id = f"{SOURCE}:cve:{cve_id}:{day}"
+        existing = self.session.scalar(
+            select(LiveSignal).where(
+                LiveSignal.source == SOURCE, LiveSignal.external_id == external_id
+            )
+        )
+        if existing is None:
+            self.session.add(
+                LiveSignal(
+                    source=SOURCE,
+                    external_id=external_id,
+                    signal_type="other",
+                    title=f"{cve_id} was tagged in an abuse.ch report.",
+                    target_country=None,
+                    cve_id=cve_id,
+                    reference_url="https://abuse.ch/",
+                    observed_at=datetime.now(UTC),
+                    fetched_at=datetime.now(UTC),
+                )
+            )
+            self.abusech_stats.signals_created += 1
+        else:
+            existing.fetched_at = datetime.now(UTC)
 
 
-def _linked_cve(session: Session, tags: object) -> str | None:
-    if not isinstance(tags, list):
+def _safe_family(value: str) -> str | None:
+    name = " ".join(value.split()).strip(" .,:;-")
+    if not name or len(name) > 60 or _RAW_VALUE.search(name):
         return None
+    return name
+
+
+_RAW_VALUE = re.compile(
+    r"https?://|(?:\b\d{1,3}\.){3}\d{1,3}\b|\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b|"
+    r"\b[0-9a-fA-F]{32,}\b|\b(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\b"
+)
+
+
+def _linked_cves(session: Session, tags: object) -> set[str]:
+    linked: set[str] = set()
+    if not isinstance(tags, list):
+        return linked
     for tag in tags:
         if isinstance(tag, str) and _CVE_TAG.fullmatch(tag):
             normalized = tag.upper()
             if session.get(Cve, normalized) is not None:
-                return normalized
-    return None
+                linked.add(normalized)
+    return linked
 
 
 def _parse_source_date(value: object) -> datetime | None:

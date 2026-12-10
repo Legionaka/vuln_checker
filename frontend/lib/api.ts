@@ -183,13 +183,16 @@ export function getRuleReevaluations(): Promise<{ items: RuleReevaluationGroup[]
   return request<{ items: RuleReevaluationGroup[] }>("/changelog/rule-re-evaluations");
 }
 
-export async function getLiveBundle(window = "1h"): Promise<LiveBundle> {
+export async function getLiveBundle(
+  window = "1h",
+  source: "cloudflare_radar" | "abusech" | null = null,
+): Promise<LiveBundle> {
   const [sources, hotspots, signals] = await Promise.all([
     request<{ items: LiveSource[]; demo_data: boolean }>("/live/sources"),
     request<{ items: LiveHotspot[]; window: string; unit: string; legend: string; demo_data: boolean }>(
       `/live/hotspots?window=${encodeURIComponent(window)}`,
     ),
-    request<{ items: LiveSignal[]; demo_data: boolean }>("/live/signals?limit=10"),
+    getLiveSignals(source),
   ]);
   return {
     sources: sources.items,
@@ -200,6 +203,12 @@ export async function getLiveBundle(window = "1h"): Promise<LiveBundle> {
     legend: hotspots.legend,
     demo_data: sources.demo_data || hotspots.demo_data || signals.demo_data,
   };
+}
+
+export function getLiveSignals(source: "cloudflare_radar" | "abusech" | null = null): Promise<{ items: LiveSignal[]; demo_data: boolean }> {
+  const params = new URLSearchParams({ limit: "10" });
+  if (source) params.set("source", source);
+  return request<{ items: LiveSignal[]; demo_data: boolean }>(`/live/signals?${params.toString()}`);
 }
 
 export function getLiveCountry(country: string, window = "1h"): Promise<LiveCountryDetail> {

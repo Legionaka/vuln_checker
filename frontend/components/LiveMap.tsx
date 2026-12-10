@@ -51,6 +51,7 @@ function sourceHome(source: string): string | null {
 
 export default function LiveMap({ initialData }: Props) {
   const [data, setData] = useState(initialData);
+  const [signalSource, setSignalSource] = useState<"all" | "cloudflare_radar" | "abusech">("all");
   const visibleSources = data.demo_data
     ? data.sources
     : data.sources.filter((source) => !source.source.startsWith("demo_"));
@@ -64,19 +65,22 @@ export default function LiveMap({ initialData }: Props) {
 
   const refresh = useCallback(async () => {
     try {
-      const next = await getLiveBundle(timeWindow);
+      const next = await getLiveBundle(
+        timeWindow,
+        signalSource === "all" ? null : signalSource,
+      );
       setData(next);
       setError(null);
       setNow(Date.now());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Live observations could not be refreshed.");
     }
-  }, [timeWindow]);
+  }, [timeWindow, signalSource]);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    void getLiveBundle(timeWindow)
+    void getLiveBundle(timeWindow, signalSource === "all" ? null : signalSource)
       .then((next) => {
         if (!active) return;
         setData(next);
@@ -110,7 +114,7 @@ export default function LiveMap({ initialData }: Props) {
       source?.close();
       globalThis.window.clearInterval(timer);
     };
-  }, [timeWindow, refresh]);
+  }, [timeWindow, refresh, signalSource]);
 
   useEffect(() => {
     if (!selected) {
@@ -317,6 +321,11 @@ export default function LiveMap({ initialData }: Props) {
         <div className="signals-heading-row">
           <h2 id="signals-heading">Latest signals</h2>
           {loading && <span role="status">Refreshing observations</span>}
+        </div>
+        <div className="signal-filters" role="group" aria-label="Filter signals by source">
+          <button type="button" aria-pressed={signalSource === "all"} onClick={() => setSignalSource("all")}>All</button>
+          <button type="button" aria-pressed={signalSource === "cloudflare_radar"} onClick={() => setSignalSource("cloudflare_radar")}>Cloudflare Radar</button>
+          <button type="button" aria-pressed={signalSource === "abusech"} onClick={() => setSignalSource("abusech")}>abuse.ch</button>
         </div>
         {error && <p className="live-error" role="alert">{error} The page will try again in 30 seconds.</p>}
         {data.signals.length ? (

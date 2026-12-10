@@ -51,10 +51,8 @@ def test_abusech_ingestion_keeps_indicators_internal_and_is_idempotent(
     stats = AbuseChIngester(db_session, client=client, sleeper=lambda _: None).run()
     assert stats.urlhaus_fetched == stats.urlhaus_new == 1
     assert stats.threatfox_fetched == stats.threatfox_new == 1
-    assert stats.signals_created == 2
-    records = db_session.scalars(
-        select(SourceRecord).where(SourceRecord.source == "abusech")
-    ).all()
+    assert stats.signals_created == 3
+    records = db_session.scalars(select(SourceRecord).where(SourceRecord.source == "abusech")).all()
     assert len(records) == 2
     threatfox_record = next(
         record for record in records if record.external_id.startswith("threatfox:")
@@ -62,24 +60,35 @@ def test_abusech_ingestion_keeps_indicators_internal_and_is_idempotent(
     assert "country" not in threatfox_record.payload
     assert "ioc" in threatfox_record.payload
     urlhaus_signal = db_session.scalar(
-        select(LiveSignal).where(LiveSignal.external_id == "urlhaus:1234567")
+        select(LiveSignal).where(LiveSignal.external_id.like("urlhaus:malware_indicator:%"))
     )
     assert urlhaus_signal is not None
-    assert urlhaus_signal.cve_id == "CVE-2025-12345"
+    assert urlhaus_signal.cve_id is None
     assert urlhaus_signal.target_country is None
-    assert urlhaus_signal.title == "A malware distribution indicator was reported"
-    assert urlhaus_signal.reference_url == "https://urlhaus.abuse.ch/url/1234567/"
+    assert "1 new malware distribution URLs" in urlhaus_signal.title
+    assert urlhaus_signal.reference_url == "https://urlhaus.abuse.ch/"
     threatfox_signal = db_session.scalar(
-        select(LiveSignal).where(LiveSignal.external_id == "threatfox:7654321")
+        select(LiveSignal).where(LiveSignal.external_id.like("threatfox:c2_indicator:%"))
     )
     assert threatfox_signal is not None
     assert threatfox_signal.signal_type == "c2_indicator"
     assert threatfox_signal.target_country is None
-    assert threatfox_signal.reference_url == "https://threatfox.abuse.ch/ioc/7654321/"
+    assert threatfox_signal.reference_url == "https://threatfox.abuse.ch/"
+    assert "TestFamily (1)" in threatfox_signal.title
+    assert "198.51.100.25" not in threatfox_signal.title
+    assert "malware.example.test" not in threatfox_signal.title
+    cve_signal = db_session.scalar(
+        select(LiveSignal).where(LiveSignal.external_id.like("abusech:cve:CVE-2025-12345:%"))
+    )
+    assert cve_signal is not None
+    assert cve_signal.title == "CVE-2025-12345 was tagged in an abuse.ch report."
 
     second = AbuseChIngester(db_session, client=client, sleeper=lambda _: None).run()
     assert second.urlhaus_unchanged == second.threatfox_unchanged == 1
     assert second.signals_created == 0
+    assert (
+        len(db_session.scalars(select(LiveSignal).where(LiveSignal.source == "abusech")).all()) == 3
+    )
     assert len(requests) == 4
     assert db_session.get(SourceHealth, "abusech").last_success_at is not None
     client.close()
@@ -95,9 +104,11 @@ def test_one_abusech_feed_failure_does_not_block_the_other(
     )
     client = httpx.Client(
         transport=httpx.MockTransport(
-            lambda request: httpx.Response(503)
-            if request.url.host == "urlhaus-api.abuse.ch"
-            else httpx.Response(200, json=_read("threatfox_recent.json"))
+            lambda request: (
+                httpx.Response(503)
+                if request.url.host == "urlhaus-api.abuse.ch"
+                else httpx.Response(200, json=_read("threatfox_recent.json"))
+            )
         )
     )
     ingester = AbuseChIngester(db_session, client=client, sleeper=lambda _: None)

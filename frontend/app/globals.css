@@ -331,6 +331,9 @@ h1, h2, h3, p { margin-top: 0; }
 .latest-signals { margin-top: var(--space-section); }
 .signals-heading-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-sm); }
 .signals-heading-row > span { color: var(--color-muted); font: var(--type-body-sm); }
+.signal-filters { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-bottom: var(--space-sm); }
+.signal-filters button { border: 1px solid var(--color-hairline); border-radius: var(--radius-pill); background: var(--color-canvas); color: var(--color-ink); padding: var(--space-xs) var(--space-sm); font: var(--type-body-sm); cursor: pointer; }
+.signal-filters button[aria-pressed="true"] { border-color: var(--color-ink); font-weight: 500; }
 .signal-list { border-top: 1px solid var(--color-hairline); }
 .signal-list li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr) minmax(180px, .8fr); gap: var(--space-xs) var(--space-md); align-items: center; padding: var(--space-md); border-bottom: 1px solid var(--color-hairline-soft); }
 .signal-list time, .signal-list li > span { color: var(--color-body); font: var(--type-body-sm); }

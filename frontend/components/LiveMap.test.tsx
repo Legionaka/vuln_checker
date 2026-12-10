@@ -1,14 +1,15 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import LiveMap from "./LiveMap";
-import { getLiveBundle, getLiveCountry } from "@/lib/api";
+import { getLiveBundle, getLiveCountry, getLiveSignals } from "@/lib/api";
 import type { LiveBundle } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   getLiveBundle: vi.fn(),
   getLiveCountry: vi.fn(),
+  getLiveSignals: vi.fn().mockResolvedValue({ items: [], demo_data: false }),
   getLiveStreamUrl: vi.fn(() => "http://localhost:8000/api/v1/live/stream"),
 }));
 
@@ -61,6 +62,7 @@ afterEach(() => {
 describe("LiveMap", () => {
   it("labels demo mode, explains share values, and opens and closes a country", async () => {
     vi.mocked(getLiveBundle).mockResolvedValue(fixture);
+    vi.mocked(getLiveSignals).mockResolvedValue({ items: [], demo_data: true });
     vi.mocked(getLiveCountry).mockResolvedValue({
       country: "DE",
       value: 18,
@@ -77,6 +79,7 @@ describe("LiveMap", () => {
     expect(screen.getByText(/Each percentage uses that layer's observed traffic as its denominator/)).toBeInTheDocument();
     expect(screen.getByText("Not checked yet")).toBeInTheDocument();
     expect(screen.getByLabelText("Observation window")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cloudflare Radar" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByText("Not checked yet, Not checked yet")).not.toBeInTheDocument();
     const germany = screen.getByRole("button", {
       name: "Germany, 18.0 percent of observed attack traffic. Open details.",
@@ -95,6 +98,13 @@ describe("LiveMap", () => {
     );
     expect(await screen.findByText("No data for this window.")).toBeInTheDocument();
     expect(container.querySelectorAll(".map-point")).toHaveLength(0);
+  });
+
+  it("loads signals for the selected source chip", async () => {
+    vi.mocked(getLiveBundle).mockResolvedValue(fixture);
+    render(<LiveMap initialData={fixture} />);
+    fireEvent.click(screen.getByRole("button", { name: "abuse.ch" }));
+    await waitFor(() => expect(getLiveBundle).toHaveBeenCalledWith("1h", "abusech"));
   });
 
   it("does not render missing-CVE placeholders or link demo references", () => {

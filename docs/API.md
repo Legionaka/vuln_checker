@@ -159,13 +159,15 @@ value is the highest of those per-type means. This preserves each layer's percen
 Returns the same aggregation and per-type values plus up to five latest sanitized signals for that target
 country. An empty aggregate returns value zero and empty `by_type` and `signals` lists.
 
-### `GET /live/signals?limit=10`
+### `GET /live/signals?limit=10&source=abusech`
 
-Returns 1–100 latest sanitized signals. Each item contains its source name and attribution, age, target
-country (if supplied), optional existing CVE link and source entry link. Titles are scrubbed of raw indicator
-values, and source links are returned only for allowlisted official entry hosts. For URLhaus and ThreatFox,
-indicator URLs, IPs, domains and hashes remain internal to `source_record.payload`; ThreatFox host country
-metadata is removed before storage and neither REST nor SSE returns origin geography.
+Returns 1–100 sanitized signals. `source` is optional and accepts `cloudflare_radar` or `abusech`.
+The unfiltered list includes the newest item from each source, then prioritizes CVE-linked signals and
+newer Radar observations. Abuse.ch contributes one summary per signal type and 15-minute bucket, plus
+at most one CVE-linked signal per CVE per UTC day; it never exposes one row per indicator. Each item
+contains its source name and attribution, age, target country (if supplied), optional CVE link and safe
+source landing page. Indicator URLs, IPs, domains and hashes remain internal to `source_record.payload`.
+ThreatFox host country metadata is removed before storage and neither REST nor SSE returns origin geography.
 
 The live page attributes Radar as `Source: Cloudflare Radar` (CC BY-NC 4.0) and abuse.ch as `Source: abuse.ch`.
 Radar percentages are shares of observed attack traffic; abuse.ch indicators do not provide a target location,
@@ -175,7 +177,8 @@ so their `target_country` is null.
 
 Server-Sent Events use Redis pub/sub so updates reach all API workers. Event types are `signal` and
 `source_state`. A new connection receives current source-state snapshots. Numeric `Last-Event-ID` resumes
-signal replay, limited to the latest 100 records after that ID. The server sends heartbeat comments every
+signal replay, limited to the latest 100 summary/Radar records after that ID. Abuse.ch SSE events use only
+15-minute summaries and daily CVE-linked signals, never individual indicators. The server sends heartbeat comments every
 15 seconds. Streams are not charged against the REST quota; Redis leases cap each client to
 `LIVE_STREAM_LIMIT` concurrent streams (default 3). Redis unavailability returns 503.
 

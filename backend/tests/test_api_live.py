@@ -29,7 +29,7 @@ from app.core.db import get_db
 from app.core.redis import get_redis
 from app.ingestion.abusech import AbuseChIngester
 from app.main import app
-from app.models import SourceRecord
+from app.models import Cve, SourceRecord
 from app.models.attack_observation import AttackObservation
 from app.models.live_signal import LiveSignal
 from app.models.source_health import SourceHealth
@@ -94,8 +94,17 @@ class SlotRedis:
     def __init__(self) -> None:
         self.members: dict[str, set[str]] = {}
 
-    def eval(self, _script: str, _keys: int, key: str, token: str, _now: int,
-             _expires: int, cap: int, action: str) -> int:
+    def eval(
+        self,
+        _script: str,
+        _keys: int,
+        key: str,
+        token: str,
+        _now: int,
+        _expires: int,
+        cap: int,
+        action: str,
+    ) -> int:
         slots = self.members.setdefault(key, set())
         if action == "release":
             slots.discard(token)
@@ -208,9 +217,14 @@ def test_real_map_observations_are_cloudflare_only(live_client, db_session: Sess
     _add_observation(db_session, "US", "network_layer", 20, now - timedelta(minutes=5))
     db_session.add(
         AttackObservation(
-            source="abusech", attack_type="network_layer", target_country="DE",
-            bucket_start=now - timedelta(minutes=5), bucket_seconds=900, value=99,
-            unit="share_percent", observed_at=now - timedelta(minutes=1),
+            source="abusech",
+            attack_type="network_layer",
+            target_country="DE",
+            bucket_start=now - timedelta(minutes=5),
+            bucket_seconds=900,
+            value=99,
+            unit="share_percent",
+            observed_at=now - timedelta(minutes=1),
         )
     )
     db_session.flush()
@@ -249,16 +263,17 @@ def test_live_response_reads_database_when_redis_cache_is_unavailable(
         raise RedisError("cache unavailable")
 
     redis_client.get = unavailable  # type: ignore[method-assign]
-    assert _read_live_cache(
-        redis_client, "vulnwatch:live:response:sources:demo=0", live_module.LiveSourcesResponse
-    ) is None
+    assert (
+        _read_live_cache(
+            redis_client, "vulnwatch:live:response:sources:demo=0", live_module.LiveSourcesResponse
+        )
+        is None
+    )
     response = client.get("/api/v1/live/hotspots?window=15m")
     assert response.status_code == 200
 
 
-def test_live_source_state_details_and_safe_signal_fields(
-    live_client, db_session: Session
-) -> None:
+def test_live_source_state_details_and_safe_signal_fields(live_client, db_session: Session) -> None:
     client, _ = live_client
     now = datetime.now(UTC)
     radar = db_session.get(SourceHealth, "cloudflare_radar")
@@ -332,11 +347,61 @@ def test_signal_limit_validation_and_last_event_id_parser(live_client) -> None:
         "demo_data": False,
     }
     assert client.get("/api/v1/live/signals", params={"limit": 101}).status_code == 400
-    invalid_stream = client.get(
-        "/api/v1/live/stream", headers={"Last-Event-ID": "not-a-cursor"}
-    )
+    invalid_stream = client.get("/api/v1/live/stream", headers={"Last-Event-ID": "not-a-cursor"})
     assert invalid_stream.status_code == 400
     assert redis_client.increments == 2
+
+
+def test_live_signal_source_filter_and_balanced_default_order(
+    live_client, db_session: Session
+) -> None:
+    client, _ = live_client
+    now = datetime.now(UTC)
+    db_session.add(Cve(id="CVE-2026-76543"))
+    db_session.add_all(
+        [
+            LiveSignal(
+                source="abusech",
+                external_id="abusech:malware_indicator:bucket-a",
+                signal_type="malware_indicator",
+                title="12 new malware distribution URLs reported by URLhaus.",
+                observed_at=now,
+            ),
+            LiveSignal(
+                source="cloudflare_radar",
+                external_id="radar:bucket-a",
+                signal_type="traffic_change",
+                title="Traffic changed toward Germany.",
+                target_country="DE",
+                observed_at=now - timedelta(seconds=2),
+            ),
+            LiveSignal(
+                source="abusech",
+                external_id="abusech:malware_indicator:bucket-b",
+                signal_type="malware_indicator",
+                title="8 new malware distribution URLs reported by URLhaus.",
+                observed_at=now - timedelta(seconds=1),
+            ),
+            LiveSignal(
+                source="abusech",
+                external_id="abusech:cve:CVE-2026-76543:2026-12-11",
+                signal_type="other",
+                title="CVE-2026-76543 was tagged in an abuse.ch report.",
+                cve_id="CVE-2026-76543",
+                observed_at=now - timedelta(seconds=3),
+            ),
+        ]
+    )
+    db_session.flush()
+
+    all_signals = client.get("/api/v1/live/signals").json()["items"]
+    assert all_signals[0]["source"] == "cloudflare_radar"
+    abusech = client.get("/api/v1/live/signals", params={"source": "abusech"}).json()["items"]
+    assert len(abusech) == 3
+    assert {item["source"] for item in abusech} == {"abusech"}
+    cve_signal = next(item for item in abusech if item["cve_id"])
+    assert cve_signal["title"] == "CVE-2026-76543 was tagged in an abuse.ch report."
+    assert client.get("/api/v1/live/signals", params={"source": "nvd"}).status_code == 400
 
 
 def test_sse_format_replay_cursor_and_three_stream_lease_cap() -> None:
@@ -371,9 +436,7 @@ def test_fixture_indicators_are_safe_on_every_live_endpoint(
     fixture_dir = Path(__file__).parent / "fixtures"
 
     responses = {
-        "urlhaus": json.loads(
-            (fixture_dir / "urlhaus_recent.json").read_text(encoding="utf-8")
-        ),
+        "urlhaus": json.loads((fixture_dir / "urlhaus_recent.json").read_text(encoding="utf-8")),
         "threatfox": json.loads(
             (fixture_dir / "threatfox_recent.json").read_text(encoding="utf-8")
         ),
@@ -401,6 +464,7 @@ def test_fixture_indicators_are_safe_on_every_live_endpoint(
     signal = next(item for item in signals if item["source"] == "abusech")
     event = {"event": "signal", "data": signal, "id": signal["id"]}
     stream_redis = EventRedis(json.dumps(event, separators=(",", ":")))
+
     @contextmanager
     def session_context():
         yield db_session
@@ -439,9 +503,7 @@ def test_fixture_indicators_are_safe_on_every_live_endpoint(
             ]
         if isinstance(value, list):
             return [text for child in value for text in visible_strings(child, key)]
-        if isinstance(
-            value, str
-        ) and key not in {
+        if isinstance(value, str) and key not in {
             "reference_url",
             "attribution",
             "source",

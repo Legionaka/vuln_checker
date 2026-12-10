@@ -51,6 +51,32 @@ def test_initial_migration_constraints_and_downgrade() -> None:
         migration_config = _alembic_config(migration_url)
         command.upgrade(migration_config, "head")
         psycopg_url = migration_url.replace("postgresql+psycopg://", "postgresql://", 1)
+        command.downgrade(migration_config, "0009_radar_data_age")
+        with psycopg.connect(psycopg_url) as conversion_connection:
+            conversion_connection.execute(
+                "INSERT INTO live_signal (source, external_id, signal_type, title, observed_at) "
+                "VALUES ('abusech', 'urlhaus:6543210', 'malware_indicator', "
+                "'A malware distribution indicator was reported', now())"
+            )
+        command.upgrade(migration_config, "head")
+        with psycopg.connect(psycopg_url) as conversion_connection:
+            converted = conversion_connection.execute(
+                "SELECT external_id, title FROM live_signal WHERE source = 'abusech'"
+            ).fetchall()
+            archived_count = conversion_connection.execute(
+                "SELECT count(*) FROM live_signal_abusech_archive"
+            ).fetchone()[0]
+            assert archived_count == 1
+            assert len(converted) == 1
+            assert converted[0][0].startswith("urlhaus:malware_indicator:")
+            assert "1 new malware distribution URLs" in converted[0][1]
+        command.downgrade(migration_config, "0009_radar_data_age")
+        with psycopg.connect(psycopg_url) as conversion_connection:
+            restored = conversion_connection.execute(
+                "SELECT external_id FROM live_signal WHERE source = 'abusech'"
+            ).fetchall()
+            assert restored == [("urlhaus:6543210",)]
+        command.upgrade(migration_config, "head")
         with psycopg.connect(psycopg_url) as connection:
             derived = connection.execute(
                 "INSERT INTO cve (id, title, description, cvss_score) "
@@ -112,14 +138,21 @@ def test_initial_migration_constraints_and_downgrade() -> None:
             ).fetchall()
             assert live_sources == [
                 (
-                    "abusech", "live", 300, 900,
+                    "abusech",
+                    "live",
+                    300,
+                    900,
                     "Source: abuse.ch (URLhaus and ThreatFox)",
                     "Community API fair use; commercial or for-profit use may require "
                     "a paid subscription",
                 ),
                 (
-                    "cloudflare_radar", "live", 900, 10800,
-                    "Source: Cloudflare Radar", "CC BY-NC 4.0; non-commercial use only",
+                    "cloudflare_radar",
+                    "live",
+                    900,
+                    10800,
+                    "Source: Cloudflare Radar",
+                    "CC BY-NC 4.0; non-commercial use only",
                 ),
             ]
             live_columns = connection.execute(
@@ -128,10 +161,26 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "ORDER BY table_name, ordinal_position"
             ).fetchall()
             assert [column for _, column in live_columns] == [
-                "id", "source", "attack_type", "target_country", "bucket_start", "bucket_seconds",
-                "value", "unit", "observed_at", "fetched_at", "id", "source", "external_id",
-                "signal_type", "title", "target_country", "cve_id", "reference_url",
-                "observed_at", "fetched_at",
+                "id",
+                "source",
+                "attack_type",
+                "target_country",
+                "bucket_start",
+                "bucket_seconds",
+                "value",
+                "unit",
+                "observed_at",
+                "fetched_at",
+                "id",
+                "source",
+                "external_id",
+                "signal_type",
+                "title",
+                "target_country",
+                "cve_id",
+                "reference_url",
+                "observed_at",
+                "fetched_at",
             ]
             connection.execute(
                 "INSERT INTO attack_observation "
@@ -189,8 +238,11 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "(source, family, external_id, cve_id, payload, content_hash) "
                 "VALUES (%s, %s, %s, NULL, %s::jsonb, %s)",
                 (
-                    "cloudflare_radar", "live", "radar:network_layer:2026-12-09T00:00:00+00:00",
-                    '{"success":true}', "e" * 64,
+                    "cloudflare_radar",
+                    "live",
+                    "radar:network_layer:2026-12-09T00:00:00+00:00",
+                    '{"success":true}',
+                    "e" * 64,
                 ),
             )
 
@@ -360,13 +412,17 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "outcome",
                 "last_error",
             }
-            failure_columns = migrated_connection.execute(
-                text(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_name = 'source_health' "
-                    "AND column_name IN ('last_failure_at', 'last_failure_reason')"
+            failure_columns = (
+                migrated_connection.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'source_health' "
+                        "AND column_name IN ('last_failure_at', 'last_failure_reason')"
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert set(failure_columns) == {"last_failure_at", "last_failure_reason"}
             cve_link_nullable = migrated_connection.execute(
                 text(

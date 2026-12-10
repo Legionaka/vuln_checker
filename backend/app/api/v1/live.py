@@ -109,7 +109,8 @@ def _signal_scope(demo_active: bool) -> ColumnElement[bool]:
 def _signal_item(signal: LiveSignal, health: SourceHealth, now: datetime) -> LiveSignalItem:
     age = max(0, int((now - signal.observed_at).total_seconds()))
     title = signal.title
-    if _RAW_INDICATOR_PATTERN.search(title):
+    safe_title = re.sub(r"\babuse\.ch\b", "", title, flags=re.IGNORECASE)
+    if _RAW_INDICATOR_PATTERN.search(safe_title):
         title = {
             "traffic_change": "Observed attack traffic changed toward a target country.",
             "malware_indicator": "A malware distribution indicator was reported.",
@@ -181,9 +182,7 @@ def _read_live_cache[T: BaseModel](
 def _write_live_cache(redis_client: Redis, key: str, response: BaseModel) -> None:
     """Cache serialized public response data for at most 30 seconds."""
     try:
-        redis_client.setex(
-            key, LIVE_RESPONSE_CACHE_TTL_SECONDS, response.model_dump_json()
-        )
+        redis_client.setex(key, LIVE_RESPONSE_CACHE_TTL_SECONDS, response.model_dump_json())
     except RedisError:
         pass
 
@@ -368,9 +367,7 @@ def get_country_hotspot(
             },
         )
     demo = _demo_active(session, settings)
-    cache_key = (
-        f"{LIVE_RESPONSE_CACHE_PREFIX}:country:{country}:{window}:demo={int(demo)}"
-    )
+    cache_key = f"{LIVE_RESPONSE_CACHE_PREFIX}:country:{country}:{window}:demo={int(demo)}"
     cached = _read_live_cache(redis_client, cache_key, LiveCountryDetailResponse)
     if cached is not None:
         return cached
@@ -390,15 +387,11 @@ def get_country_hotspot(
     health = {
         row.source: row
         for row in session.scalars(
-            select(SourceHealth).where(
-                SourceHealth.source.in_({row.source for row in signal_rows})
-            )
+            select(SourceHealth).where(SourceHealth.source.in_({row.source for row in signal_rows}))
         )
     }
     signals = [
-        _signal_item(row, health[row.source], now)
-        for row in signal_rows
-        if row.source in health
+        _signal_item(row, health[row.source], now) for row in signal_rows if row.source in health
     ]
     if aggregate is None:
         response = LiveCountryDetailResponse(
@@ -435,16 +428,53 @@ def get_live_signals(
     session: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
+    source: Annotated[Literal["cloudflare_radar", "abusech"] | None, Query()] = None,
 ) -> LiveSignalsResponse:
-    """Return latest sanitized live signals with source age and attribution."""
+    """Return recent signals with one representative per source and CVE links prioritized."""
     now = datetime.now(UTC)
     demo = _demo_active(session, settings)
-    rows = session.scalars(
-        select(LiveSignal)
-        .where(_signal_scope(demo))
-        .order_by(LiveSignal.observed_at.desc(), LiveSignal.id.desc())
-        .limit(limit)
-    ).all()
+    conditions = [_signal_scope(demo)]
+    if source is not None:
+        conditions.append(LiveSignal.source == source)
+    recent = list(
+        session.scalars(
+            select(LiveSignal)
+            .where(*conditions)
+            .order_by(LiveSignal.observed_at.desc(), LiveSignal.id.desc())
+            .limit(200)
+        ).all()
+    )
+    source_names = [source] if source else ["cloudflare_radar", "abusech"]
+    newest_by_source = [
+        row
+        for source_name in source_names
+        if (
+            row := session.scalar(
+                select(LiveSignal)
+                .where(*conditions, LiveSignal.source == source_name)
+                .order_by(LiveSignal.observed_at.desc(), LiveSignal.id.desc())
+                .limit(1)
+            )
+        )
+        is not None
+    ]
+    representative_ids = {row.id for row in newest_by_source}
+    newest_cve = [row for row in recent if row.cve_id is not None][:limit]
+    candidates = {row.id: row for row in [*newest_by_source, *newest_cve, *recent]}
+    rows = sorted(
+        candidates.values(),
+        key=lambda row: (
+            0
+            if row.source == "cloudflare_radar" and row.id in representative_ids
+            else 1
+            if row.id in representative_ids
+            else 2
+            if row.cve_id is not None
+            else 3,
+            -row.observed_at.timestamp(),
+            -row.id,
+        ),
+    )[:limit]
     health = {
         row.source: row
         for row in session.scalars(
@@ -452,11 +482,7 @@ def get_live_signals(
         )
     }
     return LiveSignalsResponse(
-        items=[
-            _signal_item(row, health[row.source], now)
-            for row in rows
-            if row.source in health
-        ],
+        items=[_signal_item(row, health[row.source], now) for row in rows if row.source in health],
         demo_data=demo,
     )
 
@@ -484,9 +510,7 @@ def _sse(event: str, data: dict[str, object], event_id: int | None = None) -> st
     return "\n".join(lines)
 
 
-def _acquire_stream(
-    redis_client: Redis, key: str, token: str, action: str, cap: int
-) -> bool:
+def _acquire_stream(redis_client: Redis, key: str, token: str, action: str, cap: int) -> bool:
     now = int(time.time())
     result = redis_client.eval(
         _SLOT_SCRIPT, 1, key, token, now, now + STREAM_TTL_SECONDS, cap, action
@@ -575,12 +599,8 @@ def _stream_events(
                             )
                             yield _sse("signal", item, row.id)
                 while True:
-                    message = pubsub.get_message(
-                        ignore_subscribe_messages=True, timeout=15
-                    )
-                    _acquire_stream(
-                        redis_client, key, token, "refresh", stream_limit
-                    )
+                    message = pubsub.get_message(ignore_subscribe_messages=True, timeout=15)
+                    _acquire_stream(redis_client, key, token, "refresh", stream_limit)
                     if message and message.get("data"):
                         try:
                             payload = json.loads(message["data"])
@@ -598,9 +618,7 @@ def _stream_events(
                         yield ": heartbeat\n\n"
     finally:
         try:
-            _acquire_stream(
-                redis_client, key, token, "release", stream_limit
-            )
+            _acquire_stream(redis_client, key, token, "release", stream_limit)
         except RedisError:
             pass
 
@@ -619,9 +637,7 @@ def live_stream(
     key = f"vulnwatch:live:streams:{client_ip}"
     token = uuid4().hex
     try:
-        acquired = _acquire_stream(
-            redis_client, key, token, "acquire", settings.live_stream_limit
-        )
+        acquired = _acquire_stream(redis_client, key, token, "acquire", settings.live_stream_limit)
     except RedisError as exc:
         raise HTTPException(
             status_code=503,

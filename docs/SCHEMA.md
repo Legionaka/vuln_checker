@@ -92,7 +92,7 @@ Raw payload per source, per record, with history. A new row is added only when t
 
 **Behaviour:** on a changed payload, in one transaction set `is_current = false` on the old row and insert the new row. On an unchanged payload, only update `source_health`. Verification reads rows where `is_current AND withdrawn_at IS NULL`.
 
-Non-CVE source responses use a null `cve_id`; they remain internal source history and are not returned by public APIs. Radar requests only target-location endpoints, so the retained response contains target-country aggregates and no origin locations. abuse.ch indicator values (URLs, IPs, domains and hashes) are retained only in internal `source_record.payload`; public API and SSE signals contain generic indicator wording and a source entry link. Geographic country fields describing indicator hosts are removed before storing the ThreatFox record, and no source origin country is stored.
+Non-CVE source responses use a null `cve_id`; they remain internal source history and are not returned by public APIs. Radar requests only target-location endpoints, so the retained response contains target-country aggregates and no origin locations. abuse.ch indicator values (URLs, IPs, domains and hashes) are retained only in internal `source_record.payload`; public API and SSE expose one aggregate per provider (URLhaus or ThreatFox), signal type and 15-minute bucket, plus at most one signal per known tagged CVE per UTC day. Geographic country fields describing indicator hosts are removed before storing the ThreatFox record, and no source origin country is stored.
 
 **Indexes and constraints on `source_record`**
 
@@ -215,7 +215,7 @@ are never exposed from the public API.
 |---|---|---|---|---|
 | `id` | bigint identity | no | | PK |
 | `source` | text | no | | FK to `source_health(source)` |
-| `external_id` | text | no | | Source record identity |
+| `external_id` | text | no | | Source record identity; URLhaus/ThreatFox summaries use `<provider>:<signal_type>:<bucket_start>` and linked CVEs use `abusech:cve:<CVE-ID>:<UTC-date>` |
 | `signal_type` | text | no | | CHECK: `traffic_change`, `malware_indicator`, `c2_indicator`, `scanner_activity`, `other` |
 | `title` | text | no | | Plain sentence, never URL, IP or hash |
 | `target_country` | char(2) | yes | | Target or observed location only |
@@ -227,6 +227,11 @@ are never exposed from the public API.
 Unique `(source, external_id)`. Indexes: `ix_live_signal_observed_id (observed_at DESC, id DESC)` and
 partial `ix_live_signal_cve_id (cve_id) WHERE cve_id IS NOT NULL`. Daily retention deletes rows whose
 `observed_at` is older than 14 days.
+
+Migration `0010_abusech_signal_summaries` first copies the former per-indicator abuse.ch display rows
+to `live_signal_abusech_archive`, then replaces them with bucket summaries and daily known-CVE signals.
+The archive contains sanitized signal metadata only and exists to make the migration downgrade reversible;
+raw indicators remain only in `source_record.payload`.
 
 ### Live source seeds
 
