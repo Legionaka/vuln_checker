@@ -11,11 +11,19 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1 import live as live_module
-from app.api.v1.live import _acquire_stream, _parse_last_event_id, _sse, publish_live_event
+from app.api.v1.live import (
+    _acquire_stream,
+    _parse_last_event_id,
+    _read_live_cache,
+    _sse,
+    invalidate_live_response_cache,
+    publish_live_event,
+)
 from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.core.redis import get_redis
@@ -49,16 +57,32 @@ class FakeRedis:
     """Request quota fake; streaming tests do not open a successful stream."""
 
     def __init__(self) -> None:
-        self.values: dict[str, int] = {}
+        self.values: dict[str, int | str] = {}
         self.increments = 0
 
     def incr(self, key: str) -> int:
         self.increments += 1
-        self.values[key] = self.values.get(key, 0) + 1
-        return self.values[key]
+        value = int(self.values.get(key, 0)) + 1
+        self.values[key] = value
+        return value
 
     def expire(self, _key: str, _seconds: int) -> bool:
         return True
+
+    def get(self, key: str) -> str | None:
+        value = self.values.get(key)
+        return value if isinstance(value, str) else None
+
+    def setex(self, key: str, _seconds: int, value: str) -> bool:
+        self.values[key] = value
+        return True
+
+    def scan_iter(self, match: str):
+        prefix = match.removesuffix("*")
+        return iter([key for key in self.values if key.startswith(prefix)])
+
+    def delete(self, key: str) -> int:
+        return int(self.values.pop(key, None) is not None)
 
     def eval(self, *_args: object) -> int:
         return 1
@@ -176,6 +200,42 @@ def test_hotspots_aggregate_percentages_by_window(live_client, db_session: Sessi
     united_states_hour = next(item for item in hour["items"] if item["country"] == "US")
     assert united_states_hour["value"] == 27.5
     assert united_states_hour["top_type"] == "network_layer"
+
+
+def test_live_response_cache_is_invalidated_after_new_ingestion(
+    live_client, db_session: Session
+) -> None:
+    client, redis_client = live_client
+    initial = client.get("/api/v1/live/hotspots", params={"window": "15m"}).json()
+    assert initial["items"] == []
+    assert any(key.startswith("vulnwatch:live:response:hotspots:") for key in redis_client.values)
+
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    _add_observation(db_session, "US", "network_layer", 20, now - timedelta(minutes=5))
+    db_session.flush()
+
+    still_cached = client.get("/api/v1/live/hotspots", params={"window": "15m"}).json()
+    assert still_cached["items"] == []
+
+    invalidate_live_response_cache(redis_client)  # type: ignore[arg-type]
+    updated = client.get("/api/v1/live/hotspots", params={"window": "15m"}).json()
+    assert updated["items"][0]["country"] == "US"
+
+
+def test_live_response_reads_database_when_redis_cache_is_unavailable(
+    live_client,
+) -> None:  # type: ignore[no-untyped-def]
+    client, redis_client = live_client
+
+    def unavailable(_key: str) -> None:
+        raise RedisError("cache unavailable")
+
+    redis_client.get = unavailable  # type: ignore[method-assign]
+    assert _read_live_cache(
+        redis_client, "vulnwatch:live:response:sources:demo=0", live_module.LiveSourcesResponse
+    ) is None
+    response = client.get("/api/v1/live/hotspots?window=15m")
+    assert response.status_code == 200
 
 
 def test_live_source_state_details_and_safe_signal_fields(

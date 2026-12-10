@@ -199,7 +199,11 @@ def write_live_demo_task() -> dict[str, int]:
     """Write demo rows when the environment explicitly enables demo mode."""
     if not get_runtime_settings().live_demo:
         return {"observations": 0, "signals": 0}
-    from app.api.v1.live import _signal_item, publish_live_event
+    from app.api.v1.live import (
+        _signal_item,
+        invalidate_live_response_cache,
+        publish_live_event,
+    )
     from app.core.redis import get_redis
 
     now = datetime.now(UTC)
@@ -221,6 +225,7 @@ def write_live_demo_task() -> dict[str, int]:
         health = {row.source: row for row in health_rows}
         try:
             redis_client = get_redis()
+            invalidate_live_response_cache(redis_client)
             for signal in recent_signals:
                 if signal.source in health:
                     item = _signal_item(signal, health[signal.source], now).model_dump(

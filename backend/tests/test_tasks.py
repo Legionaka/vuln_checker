@@ -1,11 +1,12 @@
 """Celery task registration and periodic schedule tests."""
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models import Advisory, Cve, EnrichmentAttempt, SourceRecord
+from app.models import Advisory, Cve, EnrichmentAttempt, SourceHealth, SourceRecord
 from app.tasks.celery_app import celery_app
 from app.tasks.enrich_kev import MAX_ENRICH_ATTEMPTS, _is_due
 from app.tasks.enrichment_queue import enqueue_nvd_cve_enrichment
@@ -74,6 +75,59 @@ def test_real_live_ingestion_tasks_skip_during_demo_mode(monkeypatch) -> None:  
     )
     result = _run_live_ingestion("abusech", lambda _session: None, lambda _stats: {})
     assert result == {"skipped": "demo_mode"}
+
+
+def test_live_ingestion_invalidates_cached_responses(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    class SessionStub:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def get(self, _model: object, _source: str) -> SourceHealth:
+            return SourceHealth(
+                source="cloudflare_radar",
+                family="live",
+                display_name="Cloudflare Radar",
+                attribution_text="Source: Cloudflare Radar",
+                state="live",
+                poll_interval_seconds=900,
+                last_success_at=datetime.now(UTC),
+            )
+
+        def scalars(self, _statement: object):
+            return SimpleNamespace(all=lambda: [])
+
+    class RedisStub:
+        values = {"vulnwatch:live:response:hotspots:1h:demo=0": "stale"}
+        published: list[tuple[str, str]] = []
+
+        def scan_iter(self, match: str):
+            prefix = match.removesuffix("*")
+            return iter([key for key in self.values if key.startswith(prefix)])
+
+        def delete(self, key: str) -> int:
+            return int(self.values.pop(key, None) is not None)
+
+        def publish(self, channel: str, message: str) -> int:
+            self.published.append((channel, message))
+            return 1
+
+    redis_stub = RedisStub()
+    monkeypatch.setattr("app.tasks.ingest.get_runtime_settings", lambda: Settings(live_demo=False))
+    monkeypatch.setattr("app.tasks.ingest.SessionLocal", SessionStub)
+    monkeypatch.setattr("app.core.redis.get_redis", lambda: redis_stub)
+
+    result = _run_live_ingestion(
+        "cloudflare_radar",
+        lambda _session: SimpleNamespace(run=lambda: object()),
+        lambda _stats: {"ok": True},
+    )
+
+    assert result == {"ok": True}
+    assert redis_stub.values == {}
+    assert redis_stub.published
 
 
 def test_enrichment_dispatches_source_steps_to_independent_queues(monkeypatch) -> None:  # type: ignore[no-untyped-def]

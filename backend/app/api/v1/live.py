@@ -16,6 +16,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi import Path as ApiPath
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ValidationError
 from redis import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import select
@@ -59,6 +60,8 @@ _SOURCE_LINK_HOSTS = {
     "demo_radar": set(),
     "demo_signals": set(),
 }
+LIVE_RESPONSE_CACHE_TTL_SECONDS = 30
+LIVE_RESPONSE_CACHE_PREFIX = "vulnwatch:live:response"
 EVENT_CHANNEL = "vulnwatch:live:events"
 STREAM_TTL_SECONDS = 60
 _SLOT_SCRIPT = """
@@ -155,6 +158,45 @@ def _legend(unit: str) -> str:
     )
 
 
+def _read_live_cache[T: BaseModel](
+    redis_client: Redis, key: str, response_type: type[T]
+) -> T | None:
+    """Read a short-lived response; Redis errors fall through to PostgreSQL."""
+    try:
+        payload = redis_client.get(key)
+    except RedisError:
+        return None
+    if not isinstance(payload, str):
+        return None
+    try:
+        return response_type.model_validate_json(payload)
+    except (ValidationError, ValueError):
+        try:
+            redis_client.delete(key)
+        except RedisError:
+            pass
+        return None
+
+
+def _write_live_cache(redis_client: Redis, key: str, response: BaseModel) -> None:
+    """Cache serialized public response data for at most 30 seconds."""
+    try:
+        redis_client.setex(
+            key, LIVE_RESPONSE_CACHE_TTL_SECONDS, response.model_dump_json()
+        )
+    except RedisError:
+        pass
+
+
+def invalidate_live_response_cache(redis_client: Redis) -> None:
+    """Remove live endpoint responses after a successful live-source ingestion."""
+    try:
+        for key in redis_client.scan_iter(match=f"{LIVE_RESPONSE_CACHE_PREFIX}:*"):
+            redis_client.delete(key)
+    except RedisError:
+        pass
+
+
 @dataclass(frozen=True)
 class TypeAggregate:
     """Mean value for one country and attack category."""
@@ -228,14 +270,19 @@ def _load_observations(
 def get_live_sources(
     session: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
+    redis_client: Annotated[Redis, Depends(get_redis)],
 ) -> LiveSourcesResponse:
     """List live source freshness, availability and attribution."""
     now = datetime.now(UTC)
     demo = _demo_active(session, settings)
+    cache_key = f"{LIVE_RESPONSE_CACHE_PREFIX}:sources:demo={int(demo)}"
+    cached = _read_live_cache(redis_client, cache_key, LiveSourcesResponse)
+    if cached is not None:
+        return cached
     rows = session.scalars(
         select(SourceHealth).where(SourceHealth.family == "live").order_by(SourceHealth.source)
     ).all()
-    return LiveSourcesResponse(
+    response = LiveSourcesResponse(
         items=[
             LiveSourceItem(
                 source=row.source,
@@ -261,16 +308,23 @@ def get_live_sources(
         ],
         demo_data=demo,
     )
+    _write_live_cache(redis_client, cache_key, response)
+    return response
 
 
 @router.get("/hotspots", response_model=LiveHotspotsResponse)
 def get_hotspots(
     session: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
+    redis_client: Annotated[Redis, Depends(get_redis)],
     window: Literal["15m", "1h", "24h"] = Query(default="1h"),
 ) -> LiveHotspotsResponse:
     """Return one target-country point with mean source values for the selected window."""
     demo = _demo_active(session, settings)
+    cache_key = f"{LIVE_RESPONSE_CACHE_PREFIX}:hotspots:{window}:demo={int(demo)}"
+    cached = _read_live_cache(redis_client, cache_key, LiveHotspotsResponse)
+    if cached is not None:
+        return cached
     aggregates = _aggregate(_load_observations(session, window, demo))
     items = [
         LiveHotspotItem(
@@ -285,13 +339,15 @@ def get_hotspots(
     items.sort(key=lambda item: (-item.value, item.country))
     units = {item.unit for item in items}
     unit = next(iter(units)) if len(units) == 1 else "mixed"
-    return LiveHotspotsResponse(
+    response = LiveHotspotsResponse(
         window=window,
         unit=unit,
         legend=_legend(unit),
         items=items,
         demo_data=demo,
     )
+    _write_live_cache(redis_client, cache_key, response)
+    return response
 
 
 @router.get("/hotspots/{country}", response_model=LiveCountryDetailResponse)
@@ -299,6 +355,7 @@ def get_country_hotspot(
     country: Annotated[str, ApiPath(pattern=COUNTRY_PATTERN.pattern)],
     session: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
+    redis_client: Annotated[Redis, Depends(get_redis)],
     window: Literal["15m", "1h", "24h"] = Query(default="1h"),
 ) -> LiveCountryDetailResponse:
     """Return the selected country's aggregate breakdown and latest safe signals."""
@@ -313,6 +370,12 @@ def get_country_hotspot(
             },
         )
     demo = _demo_active(session, settings)
+    cache_key = (
+        f"{LIVE_RESPONSE_CACHE_PREFIX}:country:{country}:{window}:demo={int(demo)}"
+    )
+    cached = _read_live_cache(redis_client, cache_key, LiveCountryDetailResponse)
+    if cached is not None:
+        return cached
     aggregate = _aggregate(_load_observations(session, window, demo, country)).get(country)
     now = datetime.now(UTC)
     signal_rows = session.scalars(
@@ -339,7 +402,7 @@ def get_country_hotspot(
         if row.source in health
     ]
     if aggregate is None:
-        return LiveCountryDetailResponse(
+        response = LiveCountryDetailResponse(
             country=country,
             value=0,
             unit="share_percent",
@@ -349,7 +412,9 @@ def get_country_hotspot(
             signals=signals,
             demo_data=demo,
         )
-    return LiveCountryDetailResponse(
+        _write_live_cache(redis_client, cache_key, response)
+        return response
+    response = LiveCountryDetailResponse(
         country=country,
         value=aggregate.value,
         unit=aggregate.unit,
@@ -362,6 +427,8 @@ def get_country_hotspot(
         signals=signals,
         demo_data=demo,
     )
+    _write_live_cache(redis_client, cache_key, response)
+    return response
 
 
 @router.get("/signals", response_model=LiveSignalsResponse)

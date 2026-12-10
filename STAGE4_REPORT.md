@@ -479,3 +479,78 @@ All checks passed!
 Test Files 1 passed (1)
 Tests 2 passed (2)
 ```
+
+## Review item 4: live endpoint latency
+
+I captured the PostgreSQL plans for the endpoint queries before adding Redis response caching. The tables were small for this local run, so the hotspot aggregate scanned 790 rows in 0.833 ms and the US aggregate used the country/bucket index in 1.004 ms. The most expensive query selected the latest five US signals: PostgreSQL used the observed-time index, read 2,808 recent rows, removed 2,781 by country/source, then did a top-N sort; execution took 95.540 ms. No database index was added because the HTTP measurements below showed the short-lived response cache brought the route p95 far below the requested target.
+
+Before caching, `EXPLAIN (ANALYZE, BUFFERS)` output for the observation queries:
+
+```text
+Seq Scan on attack_observation (actual time=0.130..0.554 rows=790 loops=1)
+  Filter: ((source <> ALL ('{demo_radar,demo_signals}'::text[])) AND (bucket_start <= now()) AND (bucket_start >= (now() - '24:00:00'::interval)))
+  Rows Removed by Filter: 460
+  Buffers: shared hit=21
+Planning Time: 5.396 ms
+Execution Time: 0.833 ms
+
+Bitmap Heap Scan on attack_observation (actual time=0.463..0.563 rows=158 loops=1)
+  Recheck Cond: ((target_country = 'US'::bpchar) AND (bucket_start >= (now() - '24:00:00'::interval)) AND (bucket_start <= now()))
+  Filter: (source <> ALL ('{demo_radar,demo_signals}'::text[]))
+  Heap Blocks: exact=17
+  Buffers: shared hit=19
+  -> Bitmap Index Scan on ix_attack_observation_country_bucket (actual time=0.228..0.229 rows=158 loops=1)
+       Index Cond: ((target_country = 'US'::bpchar) AND (bucket_start >= (now() - '24:00:00'::interval)) AND (bucket_start <= now()))
+Planning Time: 2.270 ms
+Execution Time: 1.004 ms
+```
+
+Before caching, `EXPLAIN (ANALYZE, BUFFERS)` for the selected-country latest-signals query:
+
+```text
+Limit (actual time=95.257..95.261 rows=5 loops=1)
+  Buffers: shared hit=6 read=136
+  -> Sort (actual time=95.199..95.201 rows=5 loops=1)
+       Sort Key: observed_at DESC, id DESC
+       Sort Method: top-N heapsort Memory: 27kB
+       -> Bitmap Heap Scan on live_signal (actual time=53.983..94.217 rows=27 loops=1)
+            Recheck Cond: (observed_at >= (now() - '24:00:00'::interval))
+            Filter: ((source <> ALL ('{demo_radar,demo_signals}'::text[])) AND (target_country = 'US'::bpchar))
+            Rows Removed by Filter: 2781
+            Heap Blocks: exact=118
+            -> Bitmap Index Scan on ix_live_signal_observed_id (actual time=18.220..18.221 rows=2808 loops=1)
+                 Index Cond: (observed_at >= (now() - '24:00:00'::interval))
+Planning Time: 15.359 ms
+Execution Time: 95.540 ms
+```
+
+Before caching, `EXPLAIN (ANALYZE, BUFFERS)` for source health:
+
+```text
+Index Scan using pk_source_health on source_health (actual time=0.059..0.090 rows=4 loops=1)
+  Filter: (family = 'live'::text)
+  Rows Removed by Filter: 5
+  Buffers: shared hit=8
+Planning Time: 1.493 ms
+Execution Time: 0.136 ms
+```
+
+I added a 30-second Redis cache for `/api/v1/live/hotspots?window=…`, `/api/v1/live/hotspots/{country}?window=…`, and `/api/v1/live/sources`. Cache keys include window, country and real/demo mode. Successful source ingestion and each enabled demo write clear cached responses. Cache read/write errors fall through to PostgreSQL, and the normal 120-request-per-minute API rate limit still applies.
+
+Warm-up plus 100 HTTP requests per endpoint against the Compose API, with 520 ms between requests, returned:
+
+| Endpoint | Before p50 / p95 / max (ms) | After p50 / p95 / max (ms) |
+|---|---:|---:|
+| `/live/hotspots?window=24h` | 30.77 / 108.00 / 777.77 | 8.70 / 16.10 / 33.89 |
+| `/live/hotspots/US?window=24h` | 21.49 / 44.16 / 91.94 | 8.33 / 14.08 / 44.69 |
+| `/live/sources` | 11.40 / 25.13 / 503.80 | 8.46 / 19.36 / 162.24 |
+
+Each series had 100 responses with HTTP 200. All p95 values are below 300 ms, and worst observed response time is below 500 ms. No additional index was justified by the plan and measured route results.
+
+Focused verification:
+
+```text
+All checks passed!
+16 passed, 1 warning in 9.50s
+Success: no issues found in 3 source files
+```

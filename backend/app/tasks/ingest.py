@@ -218,11 +218,16 @@ def _run_live_ingestion(
         if health is not None:
             from redis.exceptions import RedisError
 
-            from app.api.v1.live import _signal_item, publish_live_event
+            from app.api.v1.live import (
+                _signal_item,
+                invalidate_live_response_cache,
+                publish_live_event,
+            )
             from app.core.redis import get_redis
 
             try:
                 redis_client = get_redis()
+                invalidate_live_response_cache(redis_client)
                 now = datetime.now(UTC)
                 for signal in signals:
                     item = _signal_item(signal, health, now).model_dump(mode="json")
