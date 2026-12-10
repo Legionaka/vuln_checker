@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.rate_limit import enforce_rate_limit
@@ -171,6 +171,7 @@ def _feed_item(cve: Cve, source_family_count: int = 0) -> CveFeedItem:
         id=cve.id,
         title=cve.title,
         summary=cve.description,
+        details_source=None,
         status=cve.status,
         confidence=cve.confidence,
         cvss=CvssSummary(
@@ -185,6 +186,63 @@ def _feed_item(cve: Cve, source_family_count: int = 0) -> CveFeedItem:
     )
 
 
+def _advisory_details(
+    db: Session, cve_ids: list[str]
+) -> dict[str, tuple[str, str, str]]:
+    """Select deterministic display text from current, eligible advisories."""
+    if not cve_ids:
+        return {}
+    rows = db.execute(
+        select(Advisory, SourceRecord, SourceHealth)
+        .join(SourceRecord, SourceRecord.id == Advisory.source_record_id)
+        .join(SourceHealth, SourceHealth.source == Advisory.source)
+        .where(
+            Advisory.cve_id.in_(cve_ids),
+            Advisory.source == "ghsa",
+            Advisory.withdrawn_at.is_(None),
+            func.nullif(func.trim(Advisory.summary), "").is_not(None),
+            SourceRecord.is_current.is_(True),
+            SourceRecord.withdrawn_at.is_(None),
+            SourceRecord.payload["type"].as_string() == "reviewed",
+        )
+        .order_by(
+            Advisory.modified_at.desc().nullslast(),
+            Advisory.published_at.desc().nullslast(),
+            Advisory.id,
+        )
+    ).all()
+    details: dict[str, tuple[str, str, str]] = {}
+    for advisory, record, health in rows:
+        if advisory.cve_id in details or not is_active_evidence(record):
+            continue
+        summary = advisory.summary.strip() if advisory.summary else ""
+        if not summary:
+            continue
+        first_sentence = re.split(r"(?<=[.!?])\s+", summary, maxsplit=1)[0]
+        title = first_sentence[:180].rstrip()
+        details[advisory.cve_id] = (title, summary, health.display_name)
+    return details
+
+
+def _feed_item_with_advisory(
+    cve: Cve,
+    source_family_count: int,
+    fallback: tuple[str, str, str] | None,
+) -> CveFeedItem:
+    """Fill missing NVD display text from the best eligible current advisory."""
+    item = _feed_item(cve, source_family_count)
+    if fallback is None:
+        return item
+    title, summary, source_name = fallback
+    return item.model_copy(
+        update={
+            "title": item.title or title,
+            "summary": item.summary or summary,
+            "details_source": source_name if item.title is None or item.summary is None else None,
+        }
+    )
+
+
 @router.get("", response_model=CveListResponse)
 def list_cves(
     db: Annotated[Session, Depends(get_db)],
@@ -193,6 +251,7 @@ def list_cves(
     severity: Annotated[Severity | None, Query()] = None,
     kev: Annotated[bool | None, Query()] = None,
     min_epss: Annotated[float | None, Query(ge=0, le=1)] = None,
+    include_pending: Annotated[bool, Query()] = False,
     product: Annotated[str | None, Query(max_length=200)] = None,
     vendor: Annotated[str | None, Query(max_length=200)] = None,
     updated_since: Annotated[datetime | None, Query()] = None,
@@ -203,6 +262,24 @@ def list_cves(
     """Return a filtered, cursor-paginated vulnerability feed."""
 
     statement = select(Cve)
+    if not include_pending:
+        has_reviewed_ghsa_summary = exists(
+            select(1)
+            .select_from(Advisory)
+            .join(SourceRecord, SourceRecord.id == Advisory.source_record_id)
+            .where(
+                Advisory.cve_id == Cve.id,
+                Advisory.source == "ghsa",
+                Advisory.withdrawn_at.is_(None),
+                func.nullif(func.trim(Advisory.summary), "").is_not(None),
+                SourceRecord.is_current.is_(True),
+                SourceRecord.withdrawn_at.is_(None),
+                SourceRecord.payload["type"].as_string() == "reviewed",
+            )
+        )
+        statement = statement.where(
+            or_(Cve.title.is_not(None), Cve.description.is_not(None), has_reviewed_ghsa_summary)
+        )
     if q:
         query = q.strip()
         if query:
@@ -244,8 +321,14 @@ def list_cves(
     items = rows[:limit]
     next_cursor = _encode_cursor(items[-1], sort) if has_more and items else None
     family_counts = _source_family_counts(db, [item.id for item in items])
+    advisory_details = _advisory_details(db, [item.id for item in items])
     return CveListResponse(
-        items=[_feed_item(item, family_counts.get(item.id, 0)) for item in items],
+        items=[
+            _feed_item_with_advisory(
+                item, family_counts.get(item.id, 0), advisory_details.get(item.id)
+            )
+            for item in items
+        ],
         next_cursor=next_cursor,
     )
 
@@ -409,7 +492,11 @@ def get_cve(
         )
 
     return CveDetailResponse(
-        **_feed_item(cve, _source_family_counts(db, [cve.id]).get(cve.id, 0)).model_dump(),
+        **_feed_item_with_advisory(
+            cve,
+            _source_family_counts(db, [cve.id]).get(cve.id, 0),
+            _advisory_details(db, [cve.id]).get(cve.id),
+        ).model_dump(),
         affected=cve.affected,
         fixed_versions=cve.fixed_versions,
         advisories=advisories,

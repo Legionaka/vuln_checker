@@ -258,9 +258,7 @@ def _load_observations(
     if demo_active:
         statement = statement.where(AttackObservation.source == "demo_radar")
     else:
-        statement = statement.where(
-            AttackObservation.source.not_in(("demo_radar", "demo_signals"))
-        )
+        statement = statement.where(AttackObservation.source == "cloudflare_radar")
     if country is not None:
         statement = statement.where(AttackObservation.target_country == country)
     return list(session.scalars(statement))
@@ -382,6 +380,7 @@ def get_country_hotspot(
         select(LiveSignal)
         .where(
             LiveSignal.target_country == country,
+            LiveSignal.source == "cloudflare_radar",
             LiveSignal.observed_at >= now - WINDOWS[window],
             _signal_scope(demo),
         )

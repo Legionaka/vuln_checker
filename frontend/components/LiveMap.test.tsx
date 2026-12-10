@@ -74,7 +74,7 @@ describe("LiveMap", () => {
     render(<LiveMap initialData={fixture} />);
 
     expect(screen.getByText(/Demo data/)).toBeInTheDocument();
-    expect(screen.getByText(/Point size shows each country's share/)).toBeInTheDocument();
+    expect(screen.getByText(/Each percentage uses that layer's observed traffic as its denominator/)).toBeInTheDocument();
     expect(screen.getByText("Not checked yet")).toBeInTheDocument();
     expect(screen.getByLabelText("Observation window")).toBeInTheDocument();
     expect(screen.queryByText("Not checked yet, Not checked yet")).not.toBeInTheDocument();
@@ -88,12 +88,12 @@ describe("LiveMap", () => {
     expect(screen.getByText("Select a point on the map to see its observations and signals.")).toBeInTheDocument();
   });
 
-  it("shows the no-data state without inventing a country point", () => {
+  it("shows the no-data state without inventing a country point", async () => {
     vi.mocked(getLiveBundle).mockResolvedValue({ ...fixture, hotspots: [], signals: [], demo_data: false });
     const { container } = render(
       <LiveMap initialData={{ ...fixture, hotspots: [], signals: [], demo_data: false }} />,
     );
-    expect(screen.getAllByText("No data for this window.").length).toBeGreaterThan(0);
+    expect(await screen.findByText("No data for this window.")).toBeInTheDocument();
     expect(container.querySelectorAll(".map-point")).toHaveLength(0);
   });
 

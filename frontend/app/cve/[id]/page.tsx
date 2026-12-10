@@ -63,6 +63,7 @@ export default function CvePage({ params }: { params: Promise<{ id: string }> })
           <section className="detail-section">
             <h2>Summary</h2>
             <p className="cve-summary">{cve.summary ?? "Details are still being fetched from NVD."}</p>
+            {cve.details_source && <p className="details-attribution">Details supplied by {cve.details_source} while NVD data is pending.</p>}
           </section>
           <section className="detail-section">
             <h2>Affected products</h2>

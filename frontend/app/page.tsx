@@ -14,13 +14,14 @@ export default function FeedPage() {
   const [severity, setSeverity] = useState("");
   const [kev, setKev] = useState(false);
   const [minEpss, setMinEpss] = useState("");
+  const [includePending, setIncludePending] = useState(false);
   const [items, setItems] = useState<CveFeedItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const filterKey = useMemo(
-    () => JSON.stringify([query, selectedStatuses, severity, kev, minEpss]),
-    [query, selectedStatuses, severity, kev, minEpss],
+    () => JSON.stringify([query, selectedStatuses, severity, kev, minEpss, includePending]),
+    [query, selectedStatuses, severity, kev, minEpss, includePending],
   );
 
   const load = useCallback(async (append: boolean, pageCursor?: string) => {
@@ -32,6 +33,7 @@ export default function FeedPage() {
     if (severity) params.set("severity", severity);
     if (kev) params.set("kev", "true");
     if (minEpss) params.set("min_epss", minEpss);
+    if (includePending) params.set("include_pending", "true");
     if (append && pageCursor) params.set("cursor", pageCursor);
     try {
       const response: CveListResponse = await getCves(params);
@@ -43,7 +45,7 @@ export default function FeedPage() {
     } finally {
       setLoading(false);
     }
-  }, [query, selectedStatuses, severity, kev, minEpss]);
+  }, [query, selectedStatuses, severity, kev, minEpss, includePending]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(false); }, 180);
@@ -84,6 +86,8 @@ export default function FeedPage() {
           onKev={setKev}
           minEpss={minEpss}
           onMinEpss={setMinEpss}
+          includePending={includePending}
+          onIncludePending={setIncludePending}
         />
         <section className="feed-results" aria-label="Vulnerability feed" aria-busy={loading}>
           <div className="feed-columns" aria-hidden="true">
@@ -112,7 +116,7 @@ export default function FeedPage() {
               <button
                 className="text-button"
                 type="button"
-                onClick={() => { setQuery(""); setSelectedStatuses([]); setSeverity(""); setKev(false); setMinEpss(""); }}
+                onClick={() => { setQuery(""); setSelectedStatuses([]); setSeverity(""); setKev(false); setMinEpss(""); setIncludePending(false); }}
               >Clear filters</button>
             </div>
           )}

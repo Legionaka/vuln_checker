@@ -19,6 +19,7 @@ describe("CVE detail pending-data fallbacks", () => {
       id: "CVE-2026-90001",
       title: null,
       summary: null,
+      details_source: null,
       status: "unverified",
       confidence: 0,
       cvss: { score: null, severity: null },
@@ -55,6 +56,7 @@ describe("CVE detail pending-data fallbacks", () => {
         id: "CVE-2026-90002",
         title: null,
         summary: null,
+        details_source: null,
         status: "unverified",
         confidence: 0,
         cvss: { score: null, severity: null },
@@ -77,6 +79,36 @@ describe("CVE detail pending-data fallbacks", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("CVE API unavailable");
     screen.getByRole("button", { name: "Try again" }).click();
     expect(await screen.findByRole("heading", { name: "CVE-2026-90002 (details pending)" })).toBeInTheDocument();
+  });
+
+  it("attributes interim details to the eligible advisory source", async () => {
+    vi.mocked(getCve).mockResolvedValue({
+      id: "CVE-2026-90003",
+      title: "Reviewed advisory title.",
+      summary: "Reviewed advisory title. Full description from the advisory.",
+      details_source: "GitHub Security Advisories",
+      status: "vendor_confirmed",
+      confidence: 60,
+      cvss: { score: null, severity: null },
+      epss: null,
+      kev: false,
+      source_count: 1,
+      source_family_count: 1,
+      updated_at: "2026-12-05T00:00:00Z",
+      affected: [],
+      fixed_versions: [],
+      advisories: [],
+      sources: [],
+      rule: null,
+      links: [],
+    });
+    vi.mocked(getCveEvents).mockResolvedValue([]);
+
+    render(<CvePage params={Promise.resolve({ id: "CVE-2026-90003" })} />);
+
+    expect(await screen.findByRole("heading", { name: "Reviewed advisory title." })).toBeInTheDocument();
+    expect(screen.getByText("Details supplied by GitHub Security Advisories while NVD data is pending."))
+      .toBeInTheDocument();
   });
 });
 

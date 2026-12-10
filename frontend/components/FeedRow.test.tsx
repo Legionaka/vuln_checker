@@ -8,6 +8,7 @@ const pendingCve = {
   id: "CVE-2026-90000",
   title: null,
   summary: null,
+  details_source: null,
   status: "unverified" as const,
   confidence: 0,
   cvss: { score: null, severity: null },

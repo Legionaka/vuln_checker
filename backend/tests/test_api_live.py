@@ -202,6 +202,24 @@ def test_hotspots_aggregate_percentages_by_window(live_client, db_session: Sessi
     assert united_states_hour["top_type"] == "network_layer"
 
 
+def test_real_map_observations_are_cloudflare_only(live_client, db_session: Session) -> None:
+    client, _ = live_client
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    _add_observation(db_session, "US", "network_layer", 20, now - timedelta(minutes=5))
+    db_session.add(
+        AttackObservation(
+            source="abusech", attack_type="network_layer", target_country="DE",
+            bucket_start=now - timedelta(minutes=5), bucket_seconds=900, value=99,
+            unit="share_percent", observed_at=now - timedelta(minutes=1),
+        )
+    )
+    db_session.flush()
+
+    response = client.get("/api/v1/live/hotspots?window=1h")
+
+    assert [item["country"] for item in response.json()["items"]] == ["US"]
+
+
 def test_live_response_cache_is_invalidated_after_new_ingestion(
     live_client, db_session: Session
 ) -> None:
@@ -262,6 +280,17 @@ def test_live_source_state_details_and_safe_signal_fields(
     )
     db_session.add(
         LiveSignal(
+            source="abusech",
+            external_id="abusech-no-map-location",
+            signal_type="other",
+            title="Abuse.ch signal without map location.",
+            target_country="DE",
+            reference_url="https://urlhaus.abuse.ch/",
+            observed_at=now - timedelta(seconds=1),
+        )
+    )
+    db_session.add(
+        LiveSignal(
             source="cloudflare_radar",
             external_id="unsafe-indicator-title",
             signal_type="malware_indicator",
@@ -285,6 +314,7 @@ def test_live_source_state_details_and_safe_signal_fields(
         {"type": "application_layer", "value": 17, "unit": "share_percent"}
     ]
     assert details["signals"][0]["source_name"] == "Cloudflare Radar"
+    assert all(item["source"] != "abusech" for item in details["signals"])
     assert details["signals"][0]["age_seconds"] >= 0
     assert "fixture-safe-signal" not in str(details)
     unsafe_signal = next(

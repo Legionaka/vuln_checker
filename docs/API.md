@@ -24,7 +24,9 @@ Base URL: `/api/v1`. JSON only. This is a draft contract; update it in the same 
 
 ### `GET /cves`
 
-Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patched`, `disputed`; repeatable), `severity` (`critical`, `high`, `medium`, `low`), `kev` (`true`), `min_epss`, `product`, `vendor`, `updated_since`, `sort` (`updated`, `severity`, `epss`, `confidence`), `limit`, `cursor`.
+Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patched`, `disputed`; repeatable), `severity` (`critical`, `high`, `medium`, `low`), `kev` (`true`), `min_epss`, `product`, `vendor`, `updated_since`, `include_pending` (`true` to include CVEs whose title, description and CVSS score are all pending), `sort` (`updated`, `severity`, `epss`, `confidence`), `limit`, `cursor`.
+
+Pending-detail CVEs are excluded by default unless an active, reviewed GitHub Security Advisory has a usable summary. The API fills missing title and description from the most recently modified such GHSA; `details_source` is `GitHub Security Advisories` when it supplies either field and is `null` otherwise. CVEs without NVD text or a usable reviewed GHSA summary require `include_pending=true`. This display fallback does not alter verification evidence or status.
 
 ```json
 {
@@ -33,6 +35,7 @@ Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patch
       "id": "CVE-2026-1234",
       "title": "Remote code execution in ExampleLib 2.x",
       "summary": "A vulnerability in ExampleLib 2.x.",
+      "details_source": null,
       "status": "corroborated",
       "confidence": 72,
       "cvss": { "score": 9.8, "severity": "critical" },
@@ -52,7 +55,7 @@ Filters: `q`, `status` (`unverified`, `corroborated`, `vendor_confirmed`, `patch
 
 ### `GET /cves/{id}`
 
-Adds `affected` (products and versions), `fixed_versions`, active normalized `advisories` (including source, advisory ID, aliases, affected and fixed versions, attribution and licence), `sources` (each includes its source `family`, opaque `source_record_id`, fetched time, link and attribution), `rule` (the rule that set the status, with a one-sentence explanation) and `links`. The `summary` description is present in both feed and detail responses. The source record ID is included so clients can resolve event evidence references without exposing internal IDs in user-facing text.
+Adds `affected` (products and versions), `fixed_versions`, active normalized `advisories` (including source, advisory ID, aliases, affected and fixed versions, attribution and licence), `sources` (each includes its source `family`, opaque `source_record_id`, fetched time, link and attribution), `rule` (the rule that set the status, with a one-sentence explanation), `details_source` and `links`. The `summary` description is present in both feed and detail responses. The source record ID is included so clients can resolve event evidence references without exposing internal IDs in user-facing text.
 
 ### `GET /cves/{id}/events`
 

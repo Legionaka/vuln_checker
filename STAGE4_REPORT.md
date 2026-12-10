@@ -618,3 +618,32 @@ All checks passed!
 30 passed, 1 warning in 12.61s
 Success: no issues found in 6 source files
 ```
+
+## Review item 7: live layout and pending CVE feed behavior
+
+The Live page now keeps the source and target cards at their natural height in a sticky right column, removes the empty targets card, puts the observation selector in the map header, capitalizes source state labels, and explains that the map and target ranking are Cloudflare Radar data. Abuse.ch signals are not attached to country map details. Per-layer percentages name their own denominator, and country/signal rows put the sentence first and UTC/source attribution on the next line. The footer has a brand line and five content columns.
+
+The feed clamps title and excerpt to two lines, avoids repeating the title in the excerpt, and puts the updated time and source-count sentence on separate metadata lines. Active reviewed GHSA summaries fill missing CVE title/description and carry `details_source`; the default feed includes those usable summaries. CVEs with neither NVD text nor an active reviewed GHSA summary appear only when `include_pending=true`, with the existing plain pending title, NVD-fetching description and “No score yet” fallback. The CVE page labels the advisory source when it supplies the details. These display-only fallbacks do not affect status decisions.
+
+Raw database count before/after comparison for the current 24,140 CVEs:
+
+```text
+ previous_default_visible | new_default_visible | newly_visible_from_ghsa | pending_toggle_only
+--------------------------+---------------------+-------------------------+---------------------
+                    11652 |               12282 |                     630 |               11858
+(1 row)
+```
+
+The query compared the previous title/description/CVSS visibility predicate with title/description or a current, non-withdrawn, reviewed GHSA summary. The pending-only count is the exact textless set available through the toggle.
+
+Focused verification on this change:
+
+```text
+19 passed, 1 warning in 10.21s
+All checks passed!
+Success: no issues found in 3 source files
+Test Files  11 passed (11)
+Tests  25 passed (25)
+> tsc --noEmit && tsc --project tsconfig.e2e.json --noEmit
+✔ No ESLint warnings or errors
+```

@@ -22,6 +22,7 @@ const cveDetail = {
   id: "CVE-2026-90003",
   title: "Example vulnerability",
   summary: "An example description.",
+  details_source: null,
   status: "corroborated" as const,
   confidence: 72,
   cvss: { score: 7.5, severity: "high" },

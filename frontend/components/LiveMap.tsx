@@ -26,7 +26,8 @@ function ageLabel(seconds: number | null): string {
 
 function sourceStatus(source: LiveSource): string {
   if (!source.last_attempt_at) return "Not checked yet";
-  return `${source.state}, ${ageLabel(source.age_seconds)}`;
+  const label = source.state[0].toUpperCase() + source.state.slice(1);
+  return `${label} · ${ageLabel(source.age_seconds)}`;
 }
 
 function sourceSymbol(state: string, label: string): string {
@@ -164,18 +165,18 @@ export default function LiveMap({ initialData }: Props) {
       <div className="live-grid">
         <section className="live-map-panel" aria-labelledby="map-heading">
           <div className="live-map-heading">
-            <h2 id="map-heading">Observed attacks</h2>
-            <div className="live-map-tools">
+            <div className="live-map-heading-copy">
+              <h2 id="map-heading">Observed attacks</h2>
               <span className="live-chip"><span aria-hidden="true">●</span> Live{latestObservation ? ` · Updated ${formatUtcDate(latestObservation)}` : ` · ${ageLabel(latestAge)}`}</span>
-              <label className="window-control">
-                Observation window
-                <select value={timeWindow} onChange={(event) => setTimeWindow(event.target.value)}>
-                  <option value="15m">Last 15 minutes</option>
-                  <option value="1h">Last hour</option>
-                  <option value="24h">Last 24 hours</option>
-                </select>
-              </label>
             </div>
+            <label className="window-control live-window-control">
+              Observation window
+              <select value={timeWindow} onChange={(event) => setTimeWindow(event.target.value)}>
+                <option value="15m">Last 15 minutes</option>
+                <option value="1h">Last hour</option>
+                <option value="24h">Last 24 hours</option>
+              </select>
+            </label>
           </div>
           <svg
             className="world-map"
@@ -229,7 +230,7 @@ export default function LiveMap({ initialData }: Props) {
               Their source values remain in the API and signal list.
             </p>
           )}
-          <p className="map-legend">Point size shows each country&apos;s share of observed attack traffic in the selected window. Brighter points were observed more recently.</p>
+          <p className="map-legend">Point size shows the highest share reported for one layer. Each percentage uses that layer&apos;s observed traffic as its denominator; layer shares are not added. Brighter points were observed more recently. Map data: Cloudflare Radar.</p>
           <section className="map-details" aria-live="polite" aria-label="Selected country details">
             {!selected ? (
               <p className="map-hint">Select a point on the map to see its observations and signals.</p>
@@ -242,14 +243,14 @@ export default function LiveMap({ initialData }: Props) {
                   <button className="map-close" type="button" onClick={() => setSelected(null)}>Close</button>
                 </div>
                 <p className="detail-summary">
-                  {detail.value.toFixed(1)}% share of observed attack traffic · Most observed: {detail.top_type?.replaceAll("_", " ") ?? "No data for this window"}
+                  {detail.value.toFixed(1)}% of observed {detail.top_type?.replaceAll("_", " ") ?? "layer"} traffic
                 </p>
                 {detail.by_type.length > 0 && (
                   <ul className="type-breakdown">
                     {detail.by_type.map((item) => (
                       <li key={item.type}>
-                        <span>{item.type.replaceAll("_", " ")}</span>
-                        <span>{item.value.toFixed(1)}%</span>
+                        <span>{item.type.replaceAll("_", " ")} share</span>
+                        <span>{item.value.toFixed(1)}% of observed {item.type.replaceAll("_", " ")} traffic</span>
                         <span className="type-bar"><i style={{ width: `${Math.min(100, item.value)}%` }} /></span>
                       </li>
                     ))}
@@ -259,9 +260,8 @@ export default function LiveMap({ initialData }: Props) {
                   <ul className="country-signals">
                     {detail.signals.map((signal) => (
                       <li key={signal.id}>
-                        <time dateTime={signal.observed_at}>{formatUtcDate(signal.observed_at)}</time>
                         <span>{signal.title}</span>
-                        <span>{signal.source_name}</span>
+                        <span className="country-signal-meta"><time dateTime={signal.observed_at}>{formatUtcDate(signal.observed_at)}</time> · {signal.source_name}</span>
                         {signal.cve_id && <Link href={`/cve/${encodeURIComponent(signal.cve_id)}`}>{signal.cve_id}</Link>}
                       </li>
                     ))}
@@ -294,21 +294,20 @@ export default function LiveMap({ initialData }: Props) {
               </ul>
             ) : <p>No live sources are configured yet.</p>}
           </section>
-          <section className="live-card" aria-labelledby="targets-heading">
+          {targets.length > 0 && <section className="live-card" aria-labelledby="targets-heading">
             <h2 id="targets-heading">Most observed targets</h2>
-            {targets.length ? (
-              <ol className="target-list">
-                {targets.map((target) => (
-                  <li key={target.country}>
-                    <button type="button" onClick={() => selectCountry(target.country)}>
-                      <span>{countryLabel(target.country)}</span><span>{target.value.toFixed(1)}%</span>
-                    </button>
-                    <span className="target-bar"><i style={{ width: `${(target.value / maxValue) * 100}%` }} /></span>
-                  </li>
-                ))}
-              </ol>
-            ) : <p>No data for this window.</p>}
-          </section>
+            <ol className="target-list">
+              {targets.map((target) => (
+                <li key={target.country}>
+                  <button type="button" onClick={() => selectCountry(target.country)}>
+                    <span>{countryLabel(target.country)}</span><span>{target.value.toFixed(1)}%</span>
+                  </button>
+                  <span className="target-layer">{target.top_type.replaceAll("_", " ")} share of that layer&apos;s observed traffic</span>
+                  <span className="target-bar"><i style={{ width: `${(target.value / maxValue) * 100}%` }} /></span>
+                </li>
+              ))}
+            </ol>
+          </section>}
         </div>
       </div>
       <section className="latest-signals" aria-labelledby="signals-heading">
@@ -326,11 +325,9 @@ export default function LiveMap({ initialData }: Props) {
                   {signal.cve_id && <Link href={`/cve/${encodeURIComponent(signal.cve_id)}`}>{signal.cve_id}</Link>}
                 </div>
                 <div className="signal-meta">
-                  <span>{signal.target_country ? countryLabel(signal.target_country) : "Location not provided"}</span>
+                  <time dateTime={signal.observed_at} title={formatUtcDate(signal.observed_at)}>{formatUtcDate(signal.observed_at)}</time>
                   <span aria-hidden="true"> · </span>
                   <span>{signal.source_name}</span>
-                  <span aria-hidden="true"> · </span>
-                  <time dateTime={signal.observed_at} title={formatUtcDate(signal.observed_at)}>{ageLabel(signal.age_seconds)}</time>
                 </div>
                 {(signal.attribution || signal.reference_url) && (
                   <div className="signal-credit">

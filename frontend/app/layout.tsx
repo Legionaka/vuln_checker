@@ -47,8 +47,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {children}
         <footer className="site-footer">
           <div className="footer-inner">
-            <section className="footer-column" aria-labelledby="footer-product">
+            <section className="footer-column footer-brand-column" aria-label="VulnWatch">
               <span className="footer-brand">VulnWatch</span>
+              <p>Public vulnerability intelligence with cited evidence.</p>
+            </section>
+            <section className="footer-column" aria-labelledby="footer-product">
               <h2 id="footer-product">Product</h2>
               <Link href="/">Vulnerability feed</Link>
               <Link href="/live">Live threats</Link>
@@ -70,6 +73,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               <h2 id="footer-developers">Developers</h2>
               <a href={`${apiBaseUrl}/cves`}>Public CVE API</a>
               <a href={apiDocsUrl}>API documentation</a>
+            </section>
+            <section className="footer-column" aria-labelledby="footer-method">
+              <h2 id="footer-method">Method</h2>
+              <Link href="/changelog">Verification changes</Link>
+              <p>Statuses follow current evidence and documented rules.</p>
             </section>
             <section className="footer-column" aria-labelledby="footer-legal">
               <h2 id="footer-legal">Legal</h2>

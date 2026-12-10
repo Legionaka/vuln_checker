@@ -108,6 +108,7 @@ def test_cve_feed_filters_search_and_returns_documented_shape(
         "id": "CVE-2026-32101",
         "title": "Remote code execution in Example Product",
         "summary": "Description for Remote code execution in Example Product.",
+        "details_source": None,
         "status": "corroborated",
         "confidence": 55,
         "cvss": {"score": 9.8, "severity": "critical"},
@@ -144,6 +145,66 @@ def test_cve_feed_cursor_paginates_without_duplicates(
     assert second.status_code == 200
     assert second.json()["items"][0]["id"] != first.json()["items"][0]["id"]
     assert second.json()["next_cursor"] is not None
+
+
+def test_pending_cves_are_hidden_by_default_and_advisory_text_can_be_included(
+    api_client: TestClient, db_session: Session
+) -> None:
+    cve = _add_cve(db_session, "CVE-2026-32104", title="Temporary title")
+    cve.title = None
+    cve.description = None
+    cve.cvss_score = None
+    record = SourceRecord(
+        source="ghsa",
+        family="advisory",
+        external_id="GHSA-fixture-1234",
+        cve_id=cve.id,
+        payload={"type": "reviewed"},
+        content_hash="a" * 64,
+        fetched_at=datetime(2026, 11, 29, tzinfo=UTC),
+    )
+    db_session.add(record)
+    db_session.flush()
+    db_session.add(
+        Advisory(
+            source="ghsa",
+            external_id="GHSA-fixture-1234",
+            cve_id=cve.id,
+            aliases=[cve.id],
+            summary="Reviewed advisory title. Full reviewed advisory description.",
+            url="https://github.com/advisories/GHSA-fixture-1234",
+            affected=[],
+            fixed_versions=[],
+            source_record_id=record.id,
+        )
+    )
+    db_session.flush()
+
+    hidden = api_client.get("/api/v1/cves")
+    included = api_client.get("/api/v1/cves", params={"include_pending": "true"})
+    item = next(row for row in included.json()["items"] if row["id"] == cve.id)
+
+    default_item = next(row for row in hidden.json()["items"] if row["id"] == cve.id)
+    assert default_item["title"] == "Reviewed advisory title."
+    assert item["title"] == "Reviewed advisory title."
+    assert item["summary"] == "Reviewed advisory title. Full reviewed advisory description."
+    assert item["details_source"] == "GitHub Security Advisories"
+
+
+def test_pending_cve_with_cvss_but_no_usable_text_is_hidden_by_default(
+    api_client: TestClient, db_session: Session
+) -> None:
+    cve = _add_cve(db_session, "CVE-2026-32105", title="Temporary title")
+    cve.title = None
+    cve.description = None
+    cve.cvss_score = 7.2
+    db_session.flush()
+
+    hidden = api_client.get("/api/v1/cves")
+    included = api_client.get("/api/v1/cves", params={"include_pending": "true"})
+
+    assert cve.id not in {row["id"] for row in hidden.json()["items"]}
+    assert cve.id in {row["id"] for row in included.json()["items"]}
 
 
 def test_detail_and_events_show_attribution_and_audit_trail(
@@ -219,6 +280,7 @@ def test_detail_and_events_show_attribution_and_audit_trail(
     assert detail.status_code == 200
     detail_body = detail.json()
     assert detail_body["summary"] == "Description for Example product flaw."
+    assert detail_body["details_source"] is None
     nvd_source = next(
         source for source in detail_body["sources"] if source["family"] == "cve-record"
     )

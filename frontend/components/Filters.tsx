@@ -11,10 +11,12 @@ type Props = {
   onKev: (value: boolean) => void;
   minEpss: string;
   onMinEpss: (value: string) => void;
+  includePending: boolean;
+  onIncludePending: (value: boolean) => void;
 };
 
-export default function Filters({ selected, onToggle, severity, onSeverity, kev, onKev, minEpss, onMinEpss }: Props) {
-  const activeCount = selected.length + Number(Boolean(severity)) + Number(kev) + Number(Boolean(minEpss));
+export default function Filters({ selected, onToggle, severity, onSeverity, kev, onKev, minEpss, onMinEpss, includePending, onIncludePending }: Props) {
+  const activeCount = selected.length + Number(Boolean(severity)) + Number(kev) + Number(Boolean(minEpss)) + Number(includePending);
   const disclosure = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const syncDisclosure = () => {
@@ -60,6 +62,10 @@ export default function Filters({ selected, onToggle, severity, onSeverity, kev,
           <option value="0.5">0.50 or higher</option>
           <option value="0.9">0.90 or higher</option>
         </select>
+      </label>
+      <label className="kev-filter">
+        <input checked={includePending} onChange={(event) => onIncludePending(event.target.checked)} type="checkbox" />
+        <span>Include CVEs awaiting NVD details</span>
       </label>
       </aside>
     </details>
