@@ -79,16 +79,17 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 ("CVE-2026-12345", "ghsa", "bad"),
             )
             seeded_sources = connection.execute(
-                "SELECT source, family, poll_interval_seconds FROM source_health ORDER BY source"
+                "SELECT source, family, poll_interval_seconds, max_data_age_seconds "
+                "FROM source_health ORDER BY source"
             ).fetchall()
             assert seeded_sources == [
-                ("abusech", "live", 300),
-                ("cisa_kev", "kev", 21600),
-                ("cloudflare_radar", "live", 900),
-                ("epss", "score", 86400),
-                ("ghsa", "advisory", 1800),
-                ("nvd", "cve-record", 1800),
-                ("osv", "advisory", 3600),
+                ("abusech", "live", 300, 900),
+                ("cisa_kev", "kev", 21600, None),
+                ("cloudflare_radar", "live", 900, 10800),
+                ("epss", "score", 86400, None),
+                ("ghsa", "advisory", 1800, None),
+                ("nvd", "cve-record", 1800, None),
+                ("osv", "advisory", 3600, None),
             ]
             freshness_values = connection.execute(
                 "SELECT source, max_data_age_seconds, attribution_text, licence "
@@ -117,7 +118,7 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                     "a paid subscription",
                 ),
                 (
-                    "cloudflare_radar", "live", 900, 1800,
+                    "cloudflare_radar", "live", 900, 10800,
                     "Source: Cloudflare Radar", "CC BY-NC 4.0; non-commercial use only",
                 ),
             ]
@@ -392,6 +393,12 @@ def test_initial_migration_constraints_and_downgrade() -> None:
 
         command.downgrade(migration_config, "0006_live_observations")
         with create_engine(migration_url).connect() as migrated_connection:
+            radar_age = migrated_connection.execute(
+                text(
+                    "SELECT max_data_age_seconds FROM source_health "
+                    "WHERE source = 'cloudflare_radar'"
+                )
+            ).scalar_one()
             failure_column_count = migrated_connection.execute(
                 text(
                     "SELECT count(*) FROM information_schema.columns "
@@ -399,6 +406,7 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                     "AND column_name IN ('last_failure_at', 'last_failure_reason')"
                 )
             ).scalar_one()
+            assert radar_age == 1800
             assert failure_column_count == 0
         command.upgrade(migration_config, "head")
 

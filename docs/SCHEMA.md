@@ -232,11 +232,12 @@ partial `ix_live_signal_cve_id (cve_id) WHERE cve_id IS NOT NULL`. Daily retenti
 
 | source | family | poll interval | max data age | attribution | licence |
 |---|---|---:|---:|---|---|
-| `cloudflare_radar` | `live` | 900s | 1800s | Source: Cloudflare Radar | CC BY-NC 4.0; non-commercial use only |
+| `cloudflare_radar` | `live` | 900s | 10800s | Source: Cloudflare Radar | CC BY-NC 4.0; non-commercial use only |
 | `abusech` | `live` | 300s | 900s | Source: abuse.ch (URLhaus and ThreatFox) | Community API fair use; commercial or for-profit use may require a paid subscription |
 
-Radar's stored polling interval is one 15-minute bucket and its freshness allowance permits two bucket
-intervals to account for publication delay. VulnWatch polls the bounded URLhaus recent endpoint and ThreatFox
+Radar's stored polling interval is one 15-minute bucket. Its 3-hour freshness allowance is based on the
+observed maximum 2-hour-13-minute publication lag across 280 source records, with additional headroom.
+VulnWatch polls the bounded URLhaus recent endpoint and ThreatFox
 one-day query every five minutes, with a three-interval freshness allowance. Both live sources use separate
 Celery queues and workers.
 

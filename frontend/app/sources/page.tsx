@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { getSources } from "@/lib/api";
 import type { SourceHealthItem } from "@/lib/api";
-import { formatUtcDate } from "@/lib/dates";
+import { formatUtcDate, formatUtcTime } from "@/lib/dates";
 
 const SOURCE_TERMS: Record<string, string> = {
   cisa_kev: "https://www.cisa.gov/sites/default/files/licenses/kev/license.txt",
@@ -66,7 +66,12 @@ export default function SourcesPage() {
             <article className="source-entry" key={source.source}>
               <div className="source-entry-heading">
                 <div><h2>{source.name}</h2><p className="source-meta">{source.family} <small>{source.source}</small></p></div>
-                <span className="source-state">{stateMarker(source)}</span>
+                <span className="source-state">
+                  <span>{stateMarker(source)}</span>
+                  {formatUtcTime(source.data_published_at) && (
+                    <small>Data up to {formatUtcTime(source.data_published_at)} UTC</small>
+                  )}
+                </span>
               </div>
               <dl className="source-times">
                 <div><dt>Last checked</dt><dd>{formatUtcDate(source.last_attempt_at)}</dd></div>

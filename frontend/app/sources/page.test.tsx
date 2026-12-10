@@ -24,6 +24,7 @@ describe("Sources page terms links", () => {
     render(<SourcesPage />);
     const terms = await screen.findByRole("link", { name: "Official terms and source documentation" });
     expect(terms).toHaveAttribute("href", "https://www.cisa.gov/sites/default/files/licenses/kev/license.txt");
+    expect(screen.getByText("Data up to 17:52 UTC")).toBeInTheDocument();
     expect(screen.getByText("cisa_kev").tagName).toBe("SMALL");
     expect(await screen.findByText(/Last failure: ConnectError/)).toBeInTheDocument();
   });

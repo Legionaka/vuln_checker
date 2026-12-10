@@ -437,3 +437,45 @@ All checks passed!
 ..                                                                       [100%]
 2 passed in 4.76s
 ```
+
+## Review item 3: Radar data freshness
+
+The freshness measure is `source_record.fetched_at - payload.result.meta.lastUpdated` for each current Radar layer response. The query read only the source-published timestamp metadata, not the API token or request headers:
+
+```text
+ samples |     min_lag     |     p50_lag     |     p95_lag     |     max_lag
+---------+-----------------+-----------------+-----------------+-----------------
+     280 | 01:12:42.132338 | 01:42:41.092894 | 01:57:41.092894 | 02:12:42.403169
+(1 row)
+```
+
+I set `max_data_age_seconds` to 10,800 (3 hours), above the observed maximum of 2h 13m by about 48 minutes. The former 1,800-second value incorrectly classified normal Radar publication lag as delayed. Reversible migration `0009_radar_data_age` updates the stored allowance and recalculates Radar's state under the new threshold; downgrade restores 1,800 seconds and the former state rule. It follows the existing `0008_nullable_source_record_cve` migration.
+
+The real source health row after the migration:
+
+```text
+      source      | state | max_data_age_seconds | source_last_updated_at |        last_success_at
+------------------+-------+----------------------+------------------------+-------------------------------
+ cloudflare_radar | live  |                10800 | 2026-12-10 06:30:00+00 | 2026-12-10 08:06:17.132579+00
+(1 row)
+```
+
+The newest current source record separately reported:
+
+```text
+          fetched_at           |    data_published
+-------------------------------+----------------------
+ 2026-12-10 08:06:17.132579+00 | 2026-12-10T06:15:00Z
+(1 row)
+```
+
+`GET /api/v1/meta/sources` continues to return `data_published_at`; the Sources page now places `Data up to HH:MM UTC` next to the state and also retains the full `Data published` timestamp below. The real API response excerpt confirmed `state: live`, `data_published_at: 2026-12-10T06:30:00Z`, and `age_seconds: 411` at the check time. The post-migration bounded smoke command returned zero buckets and zero requests because the current window was already complete.
+
+Verification output:
+
+```text
+All checks passed!
+1 passed in 9.25s
+Test Files 1 passed (1)
+Tests 2 passed (2)
+```
