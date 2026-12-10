@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 import app.ingestion.radar as radar_module
 from app.core.config import Settings
 from app.ingestion.base import BaseIngester
-from app.ingestion.radar import RadarIngester
+from app.ingestion.radar import RadarIngester, _has_non_finite_value_error
 from app.models import AttackObservation, LiveSignal, SourceHealth, SourceRecord
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -26,6 +26,63 @@ def _read(name: str) -> dict[str, Any]:
 def test_radar_rate_limit_reset_header_is_honored() -> None:
     response = httpx.Response(429, headers={"Ratelimit": '"default";r=0;t=7'})
     assert BaseIngester._retry_delay(response, 0) == 7
+
+
+def test_radar_non_finite_source_error_is_retained_and_retried(
+    db_session: Session, monkeypatch: Any
+) -> None:
+    """A malformed Cloudflare bucket is retained without blocking later polls."""
+    fixed_end = datetime(2026, 12, 10, 16, 0, tzinfo=UTC)
+    original_floor = radar_module._floor_bucket
+    monkeypatch.setattr(
+        radar_module,
+        "_floor_bucket",
+        lambda value: fixed_end if value > fixed_end else original_floor(value),
+    )
+    monkeypatch.setattr(
+        radar_module,
+        "get_runtime_settings",
+        lambda: Settings(cloudflare_api_token="fixture-token"),
+    )
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        return httpx.Response(
+            400,
+            json={
+                "success": False,
+                "errors": [{"code": 2001, "message": "String cannot represent value: inf"}],
+            },
+        )
+
+    ingester = RadarIngester(
+        db_session,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleeper=lambda _seconds: None,
+        initial_lookback_hours=0.25,
+        max_buckets=1,
+    )
+    stats = ingester.run()
+
+    assert requested == ["/client/v4/radar/attacks/layer3/top/locations/target"]
+    assert stats.requests == 1
+    assert stats.buckets_with_invalid_values == 1
+    assert stats.source_error_records == 1
+    assert db_session.scalar(
+        select(func.count()).select_from(SourceRecord).where(
+            SourceRecord.source == "cloudflare_radar",
+            SourceRecord.external_id.startswith("radar_error:"),
+            SourceRecord.is_current.is_(False),
+        )
+    ) == 1
+    assert db_session.scalar(select(func.count()).select_from(AttackObservation)) == 0
+    assert _has_non_finite_value_error(
+        {"errors": [{"message": "String cannot represent value: inf"}]}
+    )
+    assert not _has_non_finite_value_error(
+        {"errors": [{"message": "Unauthorized token"}]}
+    )
 
 
 def test_radar_ingestion_keeps_target_aggregates_and_is_idempotent(

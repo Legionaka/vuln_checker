@@ -223,6 +223,7 @@ class GhsaIngester(BaseIngester):
         json_body: dict[str, object] | None = None,
         headers: dict[str, str] | None = None,
         api_key: str | None = None,
+        allow_error_statuses: set[int] | None = None,
     ) -> httpx.Response:
         """Fetch GitHub while reserving Redis quota and releasing worker slots on retry."""
 
@@ -258,6 +259,9 @@ class GhsaIngester(BaseIngester):
         if response.status_code >= 500:
             reason = self._github_failure_reason(response)
             self._mark_failure(response.status_code, reason)
+            raise SourceFetchError(f"GitHub returned HTTP {response.status_code}.")
+        if response.is_error and response.status_code not in (allow_error_statuses or set()):
+            self._mark_failure(response.status_code, "HTTPStatusError")
             raise SourceFetchError(f"GitHub returned HTTP {response.status_code}.")
         return response
 

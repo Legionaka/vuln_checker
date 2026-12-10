@@ -179,6 +179,7 @@ class BaseIngester:
         json_body: dict[str, object] | None = None,
         headers: dict[str, str] | None = None,
         api_key: str | None = None,
+        allow_error_statuses: set[int] | None = None,
     ) -> httpx.Response:
         """GET a response with a descriptive User-Agent and bounded retry."""
 
@@ -219,7 +220,7 @@ class BaseIngester:
                     f"Source {self.source} returned HTTP {response.status_code}."
                 )
 
-            if response.is_error:
+            if response.is_error and response.status_code not in (allow_error_statuses or set()):
                 self._mark_failure(response.status_code, "HTTPStatusError")
                 raise SourceFetchError(
                     f"Source {self.source} returned HTTP {response.status_code}."
@@ -265,6 +266,7 @@ class BaseIngester:
         method: str = "GET",
         data: dict[str, str | int] | None = None,
         json_body: dict[str, object] | None = None,
+        allow_error_statuses: set[int] | None = None,
     ) -> dict[str, Any]:
         """GET a JSON object, using shared retry and source health handling."""
 
@@ -276,6 +278,7 @@ class BaseIngester:
             method=method,
             data=data,
             json_body=json_body,
+            allow_error_statuses=allow_error_statuses,
         )
         try:
             payload = response.json()

@@ -36,6 +36,8 @@ Cloudflare Radar runs on its own `live_radar` queue every `RADAR_POLL_INTERVAL_S
 
 The `/api/v1/live/hotspots`, `/api/v1/live/hotspots/{country}` and `/api/v1/live/sources` responses are cached in Redis for 30 seconds. A successful Radar or abuse.ch ingestion, and each enabled demo write, clears the cached live responses. If Redis is unavailable, the API falls through to PostgreSQL; the cache does not hold the endpoint response hostage.
 
+Radar can return HTTP 400 for a bucket whose aggregate contains a non-finite value. The ingester retains that raw response as a non-current `source_record`, skips the affected bucket for that run, continues with later buckets, and retries the gap on a later run. The malformed response is not treated as a zero-value observation.
+
 NVD pacing reads whether `NVD_API_KEY` is configured at task runtime: 5 requests per 30 seconds without a key or 50 with one. `GITHUB_TOKEN`, `CLOUDFLARE_API_TOKEN` and `ABUSECH_AUTH_KEY` are read at task runtime. Keep credentials only in `.env` or the deployment secret manager. Never paste values into issue reports or command output. Source attribution, licence notes, limits and polling guidance are maintained in [DATA_SOURCES.md](DATA_SOURCES.md).
 
 Manual verification and ingestion maintenance commands are available after the API container is running:

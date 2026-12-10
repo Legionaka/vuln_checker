@@ -44,6 +44,8 @@ class RadarStats:
     source_records_new: int = 0
     source_records_changed: int = 0
     source_records_unchanged: int = 0
+    source_error_records: int = 0
+    buckets_with_invalid_values: int = 0
     signals_created: int = 0
 
 
@@ -99,6 +101,7 @@ class RadarIngester(BaseIngester):
         backfill = covered_buckets < required_buckets
         cursor = history_start if backfill else self._next_bucket(end)
         windows: list[tuple[datetime, datetime, dict[str, dict[str, Any]]]] = []
+        partial_errors = 0
         latest_source_update: datetime | None = None
         processed = 0
 
@@ -110,6 +113,7 @@ class RadarIngester(BaseIngester):
                 continue
             bucket_end = cursor + timedelta(seconds=BUCKET_SECONDS)
             payloads: dict[str, dict[str, Any]] = {}
+            bucket_invalid = False
             for attack_type, url in ENDPOINTS.items():
                 payload = self.fetch_json(
                     url,
@@ -119,9 +123,23 @@ class RadarIngester(BaseIngester):
                         "format": "JSON",
                     },
                     headers={"Authorization": f"Bearer {self.api_token}"},
+                    allow_error_statuses={400},
                 )
                 self.radar_stats.requests += 1
                 result = payload.get("result")
+                if (
+                    payload.get("success") is False
+                    and _has_non_finite_value_error(payload)
+                ):
+                    self._store_source_error(attack_type, cursor, payload)
+                    self.radar_stats.source_error_records += 1
+                    self.radar_stats.buckets_with_invalid_values += 1
+                    partial_errors += 1
+                    for received_type, received_payload in payloads.items():
+                        self._store_response(received_type, cursor, received_payload, now)
+                        known_buckets[received_type].add(cursor)
+                    bucket_invalid = True
+                    break
                 if payload.get("success") is not True or not isinstance(result, dict):
                     raise SourceFetchError("Cloudflare Radar returned an invalid response.")
                 countries = result.get("top_0", [])
@@ -133,13 +151,17 @@ class RadarIngester(BaseIngester):
                     latest_source_update is None or source_updated > latest_source_update
                 ):
                     latest_source_update = source_updated
+            if bucket_invalid:
+                cursor = bucket_end
+                processed += 1
+                continue
             windows.append((cursor, bucket_end, payloads))
             for attack_type in ENDPOINTS:
                 known_buckets[attack_type].add(cursor)
             cursor = bucket_end
             processed += 1
 
-        if not windows:
+        if not windows and not partial_errors:
             return self.radar_stats
 
         fetched_at = datetime.now(UTC)
@@ -153,15 +175,50 @@ class RadarIngester(BaseIngester):
         if health is None:
             raise SourceFetchError("Cloudflare Radar source health row is missing.")
         health.last_attempt_at = fetched_at
-        health.last_success_at = fetched_at
+        if windows:
+            health.last_success_at = fetched_at
         if latest_source_update is not None:
             health.source_last_updated_at = latest_source_update
-        health.last_http_status = 200
-        health.consecutive_failures = 0
-        health.last_error = None
+        health.last_http_status = 400 if partial_errors else 200
+        health.consecutive_failures = 0 if windows else health.consecutive_failures + 1
+        health.last_error = (
+            f"Partial Radar sync: {partial_errors} bucket(s) had non-finite values"
+            if partial_errors
+            else None
+        )
+        if partial_errors:
+            health.last_failure_at = fetched_at
+            health.last_failure_reason = "HTTP 400: non-finite source value"
         health.state = calculate_source_state(health, fetched_at)
         self.session.commit()
         return self.radar_stats
+
+    def _store_source_error(
+        self, attack_type: str, bucket_start: datetime, payload: dict[str, Any]
+    ) -> None:
+        """Retain a source's malformed aggregate response without treating it as data."""
+        external_id = f"radar_error:{attack_type}:{bucket_start.isoformat()}"
+        content_hash = self.content_hash(payload)
+        exists = self.session.scalar(
+            select(SourceRecord.id).where(
+                SourceRecord.source == SOURCE,
+                SourceRecord.external_id == external_id,
+                SourceRecord.content_hash == content_hash,
+            )
+        )
+        if exists is None:
+            self.session.add(
+                SourceRecord(
+                    source=SOURCE,
+                    family="live",
+                    external_id=external_id,
+                    cve_id=None,
+                    payload=payload,
+                    content_hash=content_hash,
+                    fetched_at=datetime.now(UTC),
+                    is_current=False,
+                )
+            )
 
     def _known_buckets(self) -> dict[str, set[datetime]]:
         """Return current stored bucket starts by attack layer."""
@@ -412,6 +469,18 @@ def _parse_datetime(value: object) -> datetime | None:
 
 def _parse_external_bucket(value: str) -> datetime:
     return _parse_datetime(value.split(":", 2)[2]) or datetime.min.replace(tzinfo=UTC)
+
+
+def _has_non_finite_value_error(payload: dict[str, Any]) -> bool:
+    """Recognize Cloudflare's GraphQL serialization failure for infinite values."""
+    errors = payload.get("errors")
+    if not isinstance(errors, list) or not errors:
+        return False
+    return any(
+        isinstance(error, dict)
+        and error.get("message") == "String cannot represent value: inf"
+        for error in errors
+    )
 
 
 def stats_json(stats: RadarStats) -> dict[str, int]:

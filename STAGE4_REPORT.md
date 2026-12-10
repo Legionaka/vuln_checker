@@ -568,3 +568,53 @@ All checks passed!
 ```
 
 The test asserts the task reports exactly 2 expired observations and 2 expired signals, then verifies the remaining rows include the exact 30-day and 14-day boundaries and both real and demo sources.
+
+## Review item 6: live smoke and IOC leak coverage
+
+GNU Make is unavailable in this PowerShell environment, so the two Make target commands were executed directly through Compose. Radar's first attempt returned a source HTTP 400 on one 15-minute bucket:
+
+```text
+Ingestion fetch failed for cloudflare_radar (HTTP 400)
+{"error": "SourceFetchError"}
+```
+
+A targeted metadata-only request identified Cloudflare error code 2001 (`String cannot represent value: inf`). The ingestion now stores such raw responses as non-current history, does not turn them into zero observations, skips only the affected bucket, continues the bounded run, and retries the gap later. The rerun completed:
+
+```text
+{"buckets": 34, "buckets_with_invalid_values": 0, "observations_changed": 0, "observations_new": 320, "observations_unchanged": 0, "requests": 68, "signals_created": 30, "source_error_records": 0, "source_records_changed": 0, "source_records_new": 68, "source_records_unchanged": 0}
+```
+
+The abuse.ch smoke completed with counts only:
+
+```text
+{"signals_created": 3125, "threatfox_changed": 48, "threatfox_error": null, "threatfox_fetched": 2448, "threatfox_new": 2125, "threatfox_unchanged": 275, "urlhaus_changed": 0, "urlhaus_error": null, "urlhaus_fetched": 1000, "urlhaus_new": 1000, "urlhaus_unchanged": 0}
+```
+
+No source payload, indicator or key was printed. Post-run health and row counts:
+
+```text
+      source      | state | last_http_status | last_error
+------------------+-------+------------------+------------
+ abusech          | live  |              200 |
+ cloudflare_radar | live  |              200 |
+(2 rows)
+
+      source      | observations
+------------------+--------------
+ cloudflare_radar |         1570
+(1 row)
+
+      source      | signals
+------------------+---------
+ abusech          |   24415
+ cloudflare_radar |     150
+(2 rows)
+```
+
+The recorded-fixture leak test exercises every live REST route (`/sources`, `/hotspots`, `/hotspots/{country}`, `/signals`) and the SSE stream. It walks all displayed strings and rejects URLs, IP addresses, domains and long hashes outside the approved attribution and source-reference fields. Focused verification after the Radar error handling change:
+
+```text
+All checks passed!
+30 passed, 1 warning in 12.61s
+Success: no issues found in 6 source files
+```
