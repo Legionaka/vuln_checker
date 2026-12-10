@@ -178,7 +178,7 @@ What:
 - docs/screenshots/live-*.png: capture the page at 375, 768 and 1280 pixels
 - docker-compose.yml and frontend/playwright.config.ts: provide a compatible
   Playwright runner profile and configurable browser/base URL
-- docs/DATA_SOURCES.md, docs/DESIGN.md and docs/USER_STORIES.md: document
+- docs/DATA_SOURCES.md, DESIGN.md and docs/USER_STORIES.md: document
   geography provenance and percentage-share presentation
 - frontend/app/cve/[id]/page.test.tsx: stabilize the route params promise in
   the existing pending-details test
@@ -193,7 +193,7 @@ Notes:
 - The optional Compose E2E profile uses Playwright 1.58.2 and does not add a
   runtime application dependency.
 
-Refs: docs/DESIGN.md "Live map", docs/DATA_SOURCES.md "Live sources" and "Live map geography", docs/USER_STORIES.md "Live threats"
+Refs: DESIGN.md "Live map", docs/DATA_SOURCES.md "Live sources" and "Live map geography", docs/USER_STORIES.md "Live threats"
 Tests: backend pytest 92 passed (one Starlette/httpx deprecation warning); Ruff and mypy clean; frontend typecheck clean, lint clean, 16 unit tests passed; Playwright Chromium 3 passed with zero axe violations at all widths; offline production build passed
 ```
 
@@ -332,3 +332,25 @@ frontend npm run build with HTTP_PROXY/HTTPS_PROXY/ALL_PROXY set to 127.0.0.1:9:
 ```
 
 The Task 7 changes add independent Radar and abuse.ch queues, scheduled wrappers, runtime demo-mode guarding, task registration tests, updated API/schema/product/operations docs, and real-data E2E coverage. No secret value, raw indicator, origin country, victim IP or exploit details were added to this report.
+
+## Review item 1: canonical files and last-failure history
+
+Tracked design/instruction file inventory (`git ls-files | Select-String -Pattern '(?i)(^|/)(DESIGN|AGENTS)\.md$'`):
+
+```text
+AGENTS.md
+DESIGN.md
+```
+
+There is no tracked `docs/AGENTS.md` or `docs/DESIGN.md`; consequently there was no duplicate content to merge or copy to delete. Report references now point to the root `DESIGN.md`.
+
+The requested last-failure schema is already present in migration `0007_source_health_last_failure` (commit `52d2c9d`), so no duplicate migration was added. `source_health.last_failure_at` and `last_failure_reason` are nullable. The shared ingester writes them for every failed attempt using only an HTTP status or exception class and does not clear them on a successful retry. The Sources page displays “Last failure” only for timestamps in the preceding seven days.
+
+Existing coverage is in `backend/tests/test_initial_migration.py` (upgrade/downgrade column assertions), `backend/tests/test_ingestion_kev.py` (403, 429 and 503 failures followed by success), `backend/tests/test_meta_api.py` (API serialization), and `frontend/app/sources/page.test.tsx` (visible within seven days, hidden after seven days). These focused tests were rerun for this review.
+
+Focused test output:
+
+```text
+backend: 9 passed, 1 StarletteDeprecationWarning in 17.41s
+frontend: Test Files 1 passed (1); Tests 2 passed (2)
+```
