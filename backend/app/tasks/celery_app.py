@@ -7,12 +7,18 @@ from app.core.config import get_settings
 settings = get_settings()
 celery_app = Celery("vulnwatch", broker=settings.redis_url, backend=settings.redis_url)
 celery_app.conf.update(
-    imports=("app.tasks.ingest", "app.tasks.live_retention", "app.tasks.live_demo"),
+    imports=(
+        "app.tasks.ingest",
+        "app.tasks.live_retention",
+        "app.tasks.live_demo",
+        "app.tasks.nvd_backfill",
+    ),
     timezone="UTC",
     task_routes={
         "vulnwatch.ingest_nvd": {"queue": "nvd", "priority": 0},
         "vulnwatch.ingest_ghsa": {"queue": "ghsa", "priority": 0},
         "vulnwatch.enrich_nvd_cve": {"queue": "nvd", "priority": 9},
+        "vulnwatch.enrich_nvd_backfill_cve": {"queue": "nvd_backfill", "priority": 9},
         "vulnwatch.enrich_ghsa_cve": {"queue": "ghsa", "priority": 9},
         "vulnwatch.match_osv_alias": {"queue": "aliases", "priority": 9},
         "vulnwatch.ingest_live_radar": {"queue": "live_radar", "priority": 0},
@@ -55,6 +61,10 @@ celery_app.conf.update(
         "prune-live-data-daily": {
             "task": "vulnwatch.prune_live_data",
             "schedule": 24 * 60 * 60,
+        },
+        "dispatch-nvd-text-backfill-every-minute": {
+            "task": "vulnwatch.dispatch_nvd_backfill",
+            "schedule": 60,
         },
         "write-live-demo-every-thirty-seconds": {
             "task": "vulnwatch.write_live_demo",

@@ -74,6 +74,26 @@ services:
       redis:
         condition: service_healthy
 
+  nvd-backfill-worker:
+    build:
+      context: ./backend
+    env_file: .env
+    command:
+      - celery
+      - -A
+      - app.tasks.celery_app:celery_app
+      - worker
+      - --loglevel=info
+      - --queues=nvd_backfill
+      - --concurrency=10
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   ghsa-worker:
     build:
       context: ./backend

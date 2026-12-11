@@ -34,6 +34,11 @@ class EnrichmentAttempt(Base):
         nullable=False,
         server_default=func.now(),
     )
+    first_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     outcome: Mapped[str] = mapped_column(Text, nullable=False)
     last_error: Mapped[str | None] = mapped_column(Text)

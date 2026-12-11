@@ -40,6 +40,25 @@ Radar can return HTTP 400 for a bucket whose aggregate contains a non-finite val
 
 NVD pacing reads whether `NVD_API_KEY` is configured at task runtime: 5 requests per 30 seconds without a key or 50 with one. `GITHUB_TOKEN`, `CLOUDFLARE_API_TOKEN` and `ABUSECH_AUTH_KEY` are read at task runtime. Keep credentials only in `.env` or the deployment secret manager. Never paste values into issue reports or command output. Source attribution, licence notes, limits and polling guidance are maintained in [DATA_SOURCES.md](DATA_SOURCES.md).
 
+The NVD text backfill dispatcher runs once per minute. It prioritizes KEV CVEs, then current advisories with fixed versions, EPSS score and recency. It sends only CVE lookups to the isolated `nvd_backfill` queue; `nvd-backfill-worker` has concurrency five and cannot delay periodic NVD ingestion. One Redis limiter spaces all NVD requests across both workers and gives a waiting periodic sync the next available slot. The dispatcher admits up to 100 per minute with a key (50 requests per 30 seconds) or 10 per minute without one (6 seconds between requests). Key presence and pacing are read at runtime.
+
+Monitor progress and outcomes without displaying credentials:
+
+```sh
+docker compose logs -f beat nvd-backfill-worker
+docker compose exec -T db psql -U vulnwatch -d vulnwatch -c \
+  "SELECT outcome, count(*) FROM enrichment_attempt WHERE source='nvd' GROUP BY outcome ORDER BY outcome"
+```
+
+Restart a stalled backfill by restarting only its worker; Beat continues scheduling eligible work and Redis deduplicates queued CVE IDs:
+
+```sh
+docker compose restart nvd-backfill-worker
+make nvd-backfill # manually request an immediate dispatcher pass
+```
+
+NVD `found` attempts are final. Empty `cveId` responses remain eligible for retry; `not_found` becomes final after at least three attempts over seven days. Error and rate-limit outcomes use exponential backoff. `nvd_vuln_status`, including `Reserved` or `Rejected` when NVD returns it, is stored on the CVE. The latest attempt and first-attempt time are in `enrichment_attempt`.
+
 Manual verification and ingestion maintenance commands are available after the API container is running:
 
 ```sh

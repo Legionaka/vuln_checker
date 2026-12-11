@@ -1,4 +1,4 @@
-.PHONY: up down migrate test lint seed ingest-live-smoke ingest-live-radar-smoke ingest-live-abusech-smoke enrich-kev reverify-all verify-consistency live-demo-on live-demo-off
+.PHONY: up down migrate test lint seed ingest-live-smoke ingest-live-radar-smoke ingest-live-abusech-smoke enrich-kev nvd-backfill reverify-all verify-consistency live-demo-on live-demo-off
 
 up:
 	docker compose up --build -d
@@ -30,6 +30,9 @@ ingest-live-abusech-smoke:
 
 enrich-kev:
 	docker compose exec api python -m app.tasks.enrich_kev
+
+nvd-backfill:
+	docker compose exec api celery -A app.tasks.celery_app:celery_app call vulnwatch.dispatch_nvd_backfill
 
 reverify-all:
 	docker compose exec api python -m app.tasks.reverify_all --batch-size 500

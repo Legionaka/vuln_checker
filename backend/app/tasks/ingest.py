@@ -441,10 +441,17 @@ def record_enrichment_attempt(
 
     row = session.get(EnrichmentAttempt, (cve_id, source))
     if row is None:
-        row = EnrichmentAttempt(cve_id=cve_id, source=source, attempts=1)
+        now = datetime.now(UTC)
+        row = EnrichmentAttempt(
+            cve_id=cve_id,
+            source=source,
+            attempts=1,
+            first_attempt_at=now,
+            last_attempt_at=now,
+        )
         session.add(row)
     else:
         row.attempts += 1
-    row.last_attempt_at = datetime.now(UTC)
+        row.last_attempt_at = datetime.now(UTC)
     row.outcome = outcome
     row.last_error = last_error[:300] if last_error else None

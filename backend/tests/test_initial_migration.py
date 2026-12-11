@@ -408,6 +408,7 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 "cve_id",
                 "source",
                 "last_attempt_at",
+                "first_attempt_at",
                 "attempts",
                 "outcome",
                 "last_error",
@@ -468,6 +469,13 @@ def test_initial_migration_constraints_and_downgrade() -> None:
 
         command.downgrade(migration_config, "0005_enrichment_attempt")
         with create_engine(migration_url).connect() as migrated_connection:
+            first_attempt_column_count = migrated_connection.execute(
+                text(
+                    "SELECT count(*) FROM information_schema.columns "
+                    "WHERE table_name = 'enrichment_attempt' "
+                    "AND column_name = 'first_attempt_at'"
+                )
+            ).scalar_one()
             live_table_count = migrated_connection.execute(
                 text(
                     "SELECT count(*) FROM information_schema.tables "
@@ -490,6 +498,7 @@ def test_initial_migration_constraints_and_downgrade() -> None:
                 )
             ).scalar_one()
             assert alias_index_count == 0
+            assert first_attempt_column_count == 0
             assert live_table_count == 0
             assert live_source_count == 0
             assert product_search_count == 0

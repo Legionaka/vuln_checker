@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.ingestion.nvd import NvdIngester, _title
+from app.ingestion.nvd import _NVD_PACING_KEY, NvdIngester, _title
 from app.models import Cve, SourceHealth, SourceRecord
 
 FIXTURE = Path(__file__).parent / "fixtures" / "nvd_sample.json"
@@ -131,6 +131,50 @@ def test_nvd_api_key_is_sent_in_header_and_uses_keyed_rate_limit(
         client.close()
 
 
+def test_nvd_workers_share_the_runtime_request_gap(db_session: Session, monkeypatch) -> None:
+    class RedisPacer:
+        next_request_at = 0.0
+
+        def eval(
+            self,
+            _script: str,
+            _keys: int,
+            key: str,
+            waiting_key: str,
+            now: float,
+            interval: float,
+            priority: str,
+        ) -> float:
+            assert key == _NVD_PACING_KEY
+            assert waiting_key == "vulnwatch:nvd:periodic_waiting"
+            assert priority == "backfill"
+            if now < self.next_request_at:
+                delay = self.next_request_at - now
+                self.next_request_at = now
+                return int(delay * 1000)
+            self.next_request_at = now + interval
+            return 0
+
+    delays: list[float] = []
+    pacer = RedisPacer()
+    monkeypatch.setattr("app.ingestion.nvd.get_redis", lambda: pacer)
+    first = NvdIngester(
+        db_session,
+        request_interval_seconds=0.6,
+        sleeper=delays.append,
+    )
+    second = NvdIngester(
+        db_session,
+        request_interval_seconds=0.6,
+        sleeper=delays.append,
+    )
+
+    first._wait_for_rate_limit()
+    second._wait_for_rate_limit()
+
+    assert delays == pytest.approx([0.6], abs=0.01)
+
+
 def test_nvd_targeted_enrichment_uses_cve_id_filter(db_session: Session) -> None:
     fixture = _load_fixture()
     expected_id = "CVE-2025-12345"
@@ -139,11 +183,7 @@ def test_nvd_targeted_enrichment_uses_cve_id_filter(db_session: Session) -> None
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         assert request.url.params["cveId"] == expected_id
-        item = next(
-            item
-            for item in fixture["vulnerabilities"]
-            if item["cve"]["id"] == expected_id
-        )
+        item = next(item for item in fixture["vulnerabilities"] if item["cve"]["id"] == expected_id)
         return httpx.Response(200, json={**fixture, "vulnerabilities": [item]})
 
     client = httpx.Client(transport=httpx.MockTransport(handler))

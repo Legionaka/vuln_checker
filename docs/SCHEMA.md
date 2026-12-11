@@ -248,13 +248,14 @@ Celery queues and workers.
 
 ## Table `enrichment_attempt` (migration `0005`)
 
-One durable latest-result row per CVE and targeted source. Each run increments `attempts` and updates the outcome and timestamp. `not_found` is final for a CVE/source unless a later source-driven CVE update explicitly reopens it; `error` and `rate_limited` may be retried up to five total attempts with exponential backoff. Error text contains sanitized error categories only.
+One durable latest-result row per CVE and targeted source. Each run increments `attempts` and updates the outcome and timestamp. For the NVD text backfill, `found` is final; `not_found` becomes final only after three attempts spanning at least seven days. `error` and `rate_limited` retry with exponential backoff. Error text contains sanitized error categories only.
 
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | `cve_id` | text | no | | **PK**, **FK** to `cve(id)` `ON DELETE CASCADE` |
 | `source` | text | no | | **PK**, **FK** to `source_health(source)` |
 | `last_attempt_at` | timestamptz | no | `now()` | Most recent completed source attempt |
+| `first_attempt_at` | timestamptz | no | `now()` | First completed source attempt; migration `0011` adds this to enforce the NVD retry window |
 | `attempts` | integer | no | `1` | Number of recorded source attempts |
 | `outcome` | text | no | | `CHECK` in `found`, `not_found`, `error`, `rate_limited` |
 | `last_error` | text | yes | | Sanitized category; never a URL, response body, or secret |

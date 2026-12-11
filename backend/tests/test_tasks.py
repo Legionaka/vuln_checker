@@ -41,8 +41,7 @@ def test_beat_schedule_runs_kev_every_six_hours_and_nvd_every_thirty_minutes() -
     assert schedule["ingest-epss-configured-interval"]["task"] == "vulnwatch.ingest_epss"
     assert schedule["ingest-epss-configured-interval"]["schedule"] == 86_400
     assert (
-        schedule["ingest-live-radar-configured-interval"]["task"]
-        == "vulnwatch.ingest_live_radar"
+        schedule["ingest-live-radar-configured-interval"]["task"] == "vulnwatch.ingest_live_radar"
     )
     assert schedule["ingest-live-radar-configured-interval"]["schedule"] == 900
     assert (
@@ -50,6 +49,7 @@ def test_beat_schedule_runs_kev_every_six_hours_and_nvd_every_thirty_minutes() -
         == "vulnwatch.ingest_live_abusech"
     )
     assert schedule["ingest-live-abusech-configured-interval"]["schedule"] == 300
+    assert schedule["dispatch-nvd-text-backfill-every-minute"]["schedule"] == 60
 
 
 def test_ingestion_tasks_are_registered_with_celery() -> None:
@@ -64,8 +64,13 @@ def test_ingestion_tasks_are_registered_with_celery() -> None:
     assert match_osv_alias.name == "vulnwatch.match_osv_alias"
     assert ingest_live_radar.name == "vulnwatch.ingest_live_radar"
     assert ingest_live_abusech.name == "vulnwatch.ingest_live_abusech"
+    from app.tasks.nvd_backfill import dispatch_nvd_backfill, enrich_nvd_backfill_cve
+
+    assert dispatch_nvd_backfill.name == "vulnwatch.dispatch_nvd_backfill"
+    assert enrich_nvd_backfill_cve.name == "vulnwatch.enrich_nvd_backfill_cve"
     assert celery_app.conf.task_routes[ingest_live_radar.name]["queue"] == "live_radar"
     assert celery_app.conf.task_routes[ingest_live_abusech.name]["queue"] == "live_abusech"
+    assert celery_app.conf.task_routes[enrich_nvd_backfill_cve.name]["queue"] == "nvd_backfill"
 
 
 def test_real_live_ingestion_tasks_skip_during_demo_mode(monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -161,6 +166,83 @@ def test_enrichment_attempt_records_outcome_and_increments_count(db_session: Ses
     row = db_session.get(EnrichmentAttempt, ("CVE-2026-12345", "nvd"))
     assert row is not None
     assert (row.attempts, row.outcome, row.last_error) == (2, "found", None)
+    assert row.first_attempt_at <= row.last_attempt_at
+
+
+def test_nvd_backfill_prioritizes_kev_fixed_advisories_and_epss(
+    db_session: Session,
+) -> None:
+    from app.tasks.nvd_backfill import _eligible_statement
+
+    now = datetime.now(UTC)
+    kev = Cve(id="CVE-2026-90001", in_kev=True)
+    fixed = Cve(id="CVE-2026-90002", epss_score="0.2")
+    epss = Cve(id="CVE-2026-90003", epss_score="0.8")
+    delayed = Cve(id="CVE-2026-90004")
+    retry_due = Cve(id="CVE-2026-90005")
+    not_found_final = Cve(id="CVE-2026-90006")
+    db_session.add_all([kev, fixed, epss, delayed, retry_due, not_found_final])
+    db_session.flush()
+    source_record = SourceRecord(
+        source="ghsa",
+        family="advisory",
+        external_id="GHSA-backfill-priority",
+        cve_id=fixed.id,
+        payload={"id": "GHSA-backfill-priority"},
+        content_hash="a" * 64,
+        fetched_at=now,
+        is_current=True,
+    )
+    db_session.add(source_record)
+    db_session.flush()
+    db_session.add(
+        Advisory(
+            source="ghsa",
+            external_id="GHSA-backfill-priority",
+            cve_id=fixed.id,
+            aliases=[fixed.id],
+            fixed_versions=[{"package": "sample", "version": "2.0"}],
+            source_record_id=source_record.id,
+        )
+    )
+    db_session.add(
+        EnrichmentAttempt(
+            cve_id=delayed.id,
+            source="nvd",
+            first_attempt_at=now - timedelta(days=1),
+            last_attempt_at=now - timedelta(days=1),
+            attempts=1,
+            outcome="not_found",
+        )
+    )
+    db_session.add_all(
+        [
+            EnrichmentAttempt(
+                cve_id=retry_due.id,
+                source="nvd",
+                first_attempt_at=now - timedelta(days=4),
+                last_attempt_at=now - timedelta(days=4),
+                attempts=1,
+                outcome="not_found",
+            ),
+            EnrichmentAttempt(
+                cve_id=not_found_final.id,
+                source="nvd",
+                first_attempt_at=now - timedelta(days=8),
+                last_attempt_at=now - timedelta(days=8),
+                attempts=3,
+                outcome="not_found",
+            ),
+        ]
+    )
+    db_session.flush()
+
+    candidate_ids = db_session.scalars(_eligible_statement()).all()
+
+    assert candidate_ids[:3] == [kev.id, fixed.id, epss.id]
+    assert delayed.id not in candidate_ids
+    assert retry_due.id in candidate_ids
+    assert not_found_final.id not in candidate_ids
 
 
 def test_kev_retry_policy_makes_not_found_final_and_backs_off() -> None:

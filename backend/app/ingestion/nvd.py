@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from redis.exceptions import RedisError
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import get_runtime_settings
+from app.core.redis import get_redis
 from app.ingestion.base import BaseIngester, SourceFetchError, parse_datetime
 from app.models import Cve, SourceHealth
 
@@ -21,6 +24,23 @@ FAMILY = "cve-record"
 API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 PAGE_SIZE = 2000
 INITIAL_LOOKBACK_DAYS = 119
+_NVD_PACING_KEY = "vulnwatch:nvd:next_request_at"
+_NVD_PERIODIC_WAITING_KEY = "vulnwatch:nvd:periodic_waiting"
+_NVD_PACING_SCRIPT = """
+local now = tonumber(ARGV[1])
+local interval = tonumber(ARGV[2])
+local priority = ARGV[3]
+local next_at = tonumber(redis.call('GET', KEYS[1]) or '0')
+if priority == 'periodic' then
+  redis.call('SET', KEYS[2], '1', 'EX', 60)
+end
+if now < next_at then return math.max(1, math.ceil((next_at - now) * 1000)) end
+if priority ~= 'periodic' and redis.call('GET', KEYS[2]) then return 100 end
+if priority == 'periodic' then redis.call('DEL', KEYS[2]) end
+redis.call('SET', KEYS[1], now + interval, 'EX', 60)
+return 0
+"""
+logger = logging.getLogger(__name__)
 
 
 class NvdIngester(BaseIngester):
@@ -40,6 +60,36 @@ class NvdIngester(BaseIngester):
         self.api_key = settings.nvd_api_key
         # Carry the request gap across separate serial tasks on the dedicated NVD worker.
         self._last_request_at = time.monotonic()
+        self._pacing_priority = "backfill"
+
+    def _wait_for_rate_limit(self) -> None:
+        """Share one runtime-key-aware NVD request pace across all workers."""
+        if self.request_interval_seconds <= 0:
+            return
+        try:
+            redis_client = get_redis()
+            while True:
+                delay_ms = int(
+                    redis_client.eval(
+                        _NVD_PACING_SCRIPT,
+                        2,
+                        _NVD_PACING_KEY,
+                        _NVD_PERIODIC_WAITING_KEY,
+                        time.time(),
+                        self.request_interval_seconds,
+                        self._pacing_priority,
+                    )
+                )
+                if delay_ms <= 0:
+                    return
+                self.sleeper(delay_ms / 1000)
+        except RedisError as exc:
+            logger.warning(
+                "Shared NVD pacing unavailable; using local fallback (%s)",
+                type(exc).__name__,
+            )
+            super()._wait_for_rate_limit()
+            return
 
     def run(self) -> int:
         """Ingest CVEs modified since the last success and return changed records."""
@@ -57,6 +107,7 @@ class NvdIngester(BaseIngester):
         start = max(lower_bound, now - timedelta(days=INITIAL_LOOKBACK_DAYS))
         start_text = _nvd_datetime(start)
         end_text = _nvd_datetime(now)
+        self._pacing_priority = "periodic"
         start_index = 0
         changed_count = 0
         source_updated_at: datetime | None = None
@@ -109,6 +160,7 @@ class NvdIngester(BaseIngester):
         """Fetch one CVE through NVD's documented cveId filter."""
 
         self.track_source_health = False
+        self._pacing_priority = "backfill"
         normalized_id = cve_id.upper()
         try:
             payload = self.fetch_json(
