@@ -10,7 +10,7 @@ const emptyData: LiveBundle = {
   signals: [],
   window: "1h",
   unit: "share_percent",
-  legend: "Larger points mean a bigger share of observed attack traffic toward that country. Brighter points were observed more recently.",
+  legend: "Larger points mean a bigger share of observed attack traffic toward that country. Brighter points were observed more recently. Radar reports its top target locations only, so the map shows those countries rather than every country.",
   demo_data: false,
 };
 

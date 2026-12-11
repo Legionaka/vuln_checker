@@ -77,6 +77,8 @@ describe("LiveMap", () => {
 
     expect(screen.getByText(/Demo data/)).toBeInTheDocument();
     expect(screen.getByText(/Each percentage uses that layer's observed traffic as its denominator/)).toBeInTheDocument();
+    expect(screen.getByText(/Data up to 7 Dec 2026, 12:00 UTC/)).toBeInTheDocument();
+    expect(screen.getByText(/Radar reports its top target locations only/)).toBeInTheDocument();
     expect(screen.getByText("Not checked yet")).toBeInTheDocument();
     expect(screen.getByLabelText("Observation window")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cloudflare Radar" })).toHaveAttribute("aria-pressed", "false");

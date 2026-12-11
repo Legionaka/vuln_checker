@@ -346,6 +346,8 @@ Signals that mention a CVE link to that CVE page, so the live view and the verif
 
 ### Map behaviour
 
+Radar reports its top target locations only. The map therefore displays those reported countries rather than implying coverage of every country. The source status may show “Data up to” using the source's published/update time separately from when VulnWatch last fetched it.
+
 - **Geometry:** land is a dot-matrix mask generated once from Natural Earth 110m land data on a 2 degree grid and drawn as a single SVG path in `#545454`. Regenerate it with the same script rather than redrawing by hand.
 - **Points:** one per country, not one per event. Radius grows with the highest mean percentage share across the attack layers (capped). Opacity falls with the age of the latest observation (floor 35%). Points are light grey (`#cfcfcf`).
 - **Selecting:** click, tap, or Enter or Space on a focused point opens the details panel under the map. The selected point gets a light ring. Selecting it again, the Close button, or Escape dismisses the panel.

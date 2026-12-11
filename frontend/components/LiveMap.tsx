@@ -27,7 +27,10 @@ function ageLabel(seconds: number | null): string {
 function sourceStatus(source: LiveSource): string {
   if (!source.last_attempt_at) return "Not checked yet";
   const label = source.state[0].toUpperCase() + source.state.slice(1);
-  return `${label} · ${ageLabel(source.age_seconds)}`;
+  const dataUpTo = source.data_published_at
+    ? ` · Data up to ${formatUtcDate(source.data_published_at)}`
+    : "";
+  return `${label} · ${ageLabel(source.age_seconds)}${dataUpTo}`;
 }
 
 function sourceSymbol(state: string, label: string): string {
@@ -237,7 +240,7 @@ export default function LiveMap({ initialData }: Props) {
               Their source values remain in the API and signal list.
             </p>
           )}
-          <p className="map-legend">Point size shows the highest share reported for one layer. Each percentage uses that layer&apos;s observed traffic as its denominator; layer shares are not added. Brighter points were observed more recently. Map data: Cloudflare Radar.</p>
+          <p className="map-legend">Point size shows the highest share reported for one layer. Each percentage uses that layer&apos;s observed traffic as its denominator; layer shares are not added. Brighter points were observed more recently. Radar reports its top target locations only, so the map shows those countries rather than every country.</p>
           <section className="map-details" aria-live="polite" aria-label="Selected country details">
             {!selected ? (
               <p className="map-hint">Select a point on the map to see its observations and signals.</p>

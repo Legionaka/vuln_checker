@@ -747,3 +747,51 @@ Linting and checking validity of types ...
 ├ ○ /live
 └ ○ /sources
 ```
+
+## Follow-up: abuse.ch signal summaries and NVD text backfill (2026-12-11)
+
+### Abuse.ch signal conversion
+
+The conversion ran in migration `0010_abusech_signal_summaries`; the reversible archive retains the replaced rows. Captured conversion output:
+
+```text
+archived_rows=24415
+abusech_summary_signals=22
+  c2=5
+  malware=14
+  other=3
+cloudflare_radar=150
+```
+
+The API leak test passed in the 13-test focused live suite. The two source-filter chips and ordering are documented in the Stage 4 commit `f783b37`.
+
+The country detail latest-signals query used `ix_live_signal_observed_id` before and after the conversion; measured execution was 0.104 ms before and 0.818 ms after. No country-specific index was added.
+
+### NVD backfill progress
+
+Migration `0011_enrichment_first_attempt` and the independent `nvd_backfill` worker are committed in `db7c3ee`. The dispatcher runs every minute, prioritizes KEV, fixed-version advisories, EPSS, then recency, and shares a runtime-key-aware Redis request limiter with the periodic NVD worker. Key presence was reported as `True`; the value was not printed. Targeted backend tests: 20 passed. Ruff, mypy and Ruff format checks passed.
+
+The local database backfill did not drain during this run. Most recent raw database output captured before Docker Desktop became unresponsive:
+
+```text
+SELECT outcome, count(*) FROM enrichment_attempt WHERE source='nvd' GROUP BY outcome ORDER BY outcome;
+ outcome | count
+---------+-------
+ found   |  2644
+(1 row)
+
+SELECT count(*) AS textless FROM cve
+WHERE coalesce(title,'')='' AND coalesce(description,'')='';
+ textless
+----------
+    11573
+(1 row)
+```
+
+A later command intended to collect final status distributions, run `reverify-all` and `verify-consistency`, and drain the worker could not complete: Docker Desktop stopped responding to `docker compose ps`, `docker compose stop`, and PostgreSQL `exec` requests. Therefore these values are not final, the remaining textless reasons are not classified, and no final consistency result is claimed. The worker and Beat may need Docker Desktop restarted before continuing; the periodic dispatcher must also have the default `worker` service running.
+
+### Radar timestamp and coverage copy
+
+For Radar, `source_health.last_success_at` (exposed as `last_updated`) is the successful VulnWatch fetch time. `source_health.source_last_updated_at` (exposed as `data_published_at`) comes from the source response field `result.meta.lastUpdated`. “Data up to” now displays `data_published_at` on both Sources and Live pages; `/meta/sources` already returned the same value. One captured database query showed the health value and maximum stored Radar `meta.lastUpdated` both at `2026-12-10 15:30:00+00`; the latest observation time is a separate `attack_observation.observed_at` value.
+
+The Live map note now states that Radar reports only its top target locations, so the map does not imply every country is represented. The frontend component test was added, but local and Compose Vitest runs stalled while the host/Compose stack was unresponsive; no passing result is claimed for that new test. Full follow-up validation and a clean working tree were not obtained.
